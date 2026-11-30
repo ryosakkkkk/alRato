@@ -349,10 +349,18 @@ Environment variables are documented in [`.env.example`](../.env.example). Remot
 
 | Parameter | Default | Effect |
 |---|---|---|
-| `model_vision` | `gemini-3.5-flash-lite,gemini-3.8-flash,gemini-4-hydrogen` | Cloud models for `read`; the first is preferred |
-| `model_text` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash` | Cloud models for `analyze` and `help`; the first is preferred |
+| `model_vision` | `gemini-3.5-flash-lite,gemini-3.5-flash,gemini-4-hydrogen` | Cloud models for `read`; the first is preferred |
+| `model_text` | `gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash` | Cloud models for `analyze` and hints; the first is preferred |
+| `model_reasoning` | `gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3.1-flash-lite` | The solver for full worked solutions, chosen by measurement ([EVALUATION.md](EVALUATION.md)) |
+| `model_repair` | `gemini-3.5-flash,gemini-4-hydrogen,gemini-3.5-flash-lite` | The one correction after the device proved a solution wrong: strongest first |
+| `solution_timeout_ms` | `40000` | How long the solver may think before the next model takes over (capped at 170000) |
+| `solution_max_tokens` | `12288` | Output budget of a full solution, thinking included |
+| `solution_thinking` | `high` | Thinking level of the solver (`minimal`, `low`, `medium`, `high`) |
+| `auto_solve` | `true` | Solve an exercise as soon as it is read (solve first); off, the student asks for it |
 | `long_input_chars` | `3500` | Router threshold for `long_input` |
 | `daily_cloud_cap` | `40` | Cloud calls per browser per day |
+
+Since the solve-first version, an exercise is solved straight away (level 4 of the help ladder, through the same router and agent), and the hint ladder is an option in **Your AI** (`helpMode` in `src/core/settings.ts`).
 
 ## Testing
 

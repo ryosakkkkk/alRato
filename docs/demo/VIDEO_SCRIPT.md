@@ -1,52 +1,122 @@
-# alRato demo video: what is on screen
+# alRato demo video: script and shot list
 
-**Length: 2:52**, under the 3:00 contest limit. The video has **English captions burned in** and **no narration**. [`subtitles-en.srt`](subtitles-en.srt) is the same text as a file: upload it as a caption track only if you do not use the burned-in captions, never both.
+**Planned length: about 1:50 to 2:00, and never over 2:55** (the contest limit is 3:00). The video has **English captions burned in** and **no narration**. It follows the solve-first storyline: photograph an exercise, watch it solved, drawn and checked, then the feedback, the proof, practice and privacy.
 
-## How it was made
+It is recorded by the team's recorder script in mode `v3` (`.local/video/record.mjs`, kept outside the repository), which drives the real app and draws the captions on top, and assembled by its `build.mjs`, which also writes the matching `.srt` file. [`subtitles-en.srt`](subtitles-en.srt) in this folder belongs to the previous video: replace it with the new build's `.srt`, and upload it to YouTube as a caption track only if the video has no burned-in captions, never both.
 
-- **Desktop only.** Recorded on a Windows computer in Microsoft Edge, 1280 × 720, against the hosted app at `alrato-e3564.web.app` (dark theme, prompt version `2026-11-g`). No phone shots.
-- **Real cloud model.** Every receipt, hint, connection and the full solution on screen is what the app produced during that run. Nothing is staged, edited or mocked.
-- **Cuts remove waiting, never results.** Waits on a real model call are cut. The receipts, latencies and text that appear are untouched.
-- **Played at 1.55× speed.** The recorder captures every frame and runs slower than normal use, so the footage is sped up to fit the limit. Where a caption would then be too short to read, the frame under it is held a little longer.
-- **The opening example is built in.** The board at 0:12 (−x² − 2x = −3) is a fixed example that ships with the app, and the caption says so. Its graph is partly under the caption, and the device's check of its answers is not legible in the video.
-- **No Gemini Nano on that computer.** So every AI answer in the video came from the cloud model, and the video says so (2:35). The on-device route is covered by the automated tests and by the virtual-machine runs described in the README. The video does not show an on-device receipt, because none was produced.
-- **Generated board, not a photo.** The whiteboard is a generated image, and the captions say so. The private note uses a board image generated for the test.
-- **Consent.** The app asks before the first cloud call (0:37). It was accepted on screen.
+## Recording notes
 
-## Shot list
+- Start it with `.\run.ps1 v3`. The launcher sets `CONSENT=click`, so the recorder accepts the consent sheet itself in its own browser profile.
+- The recorder waits for the camera shutter (`.cam .shutter:not(:disabled)`), and caption 3 says that the browser's test camera shows a prepared page.
+- Caption 9 describes the feedback for this exercise; a fresh profile has no history yet, so the video does not claim personalization.
 
-| Time | On screen | Caption (abridged) |
+When a caption changes in the recorder, change it in [Captions](#captions) too.
+
+## The first 30 seconds
+
+The rules ask the video to say, in its first 30 seconds, who the app is for, the problem, and how it uses Firebase AI Logic. Two title cards do that before the app appears, and by 0:30 the camera has opened, the photo is taken and the cloud consent has been shown.
+
+| ≈ Time | On screen | What it answers |
 |---|---|---|
-| 0:00 | Title card | Snap the board. Stay in class. Understand it al rato. |
-| 0:05 | Home screen, dark theme | Every class ends the same way: the photo lands in a camera roll. |
-| 0:12 | Built-in example: the equation transforms step by step, then the parabola is drawn | When alRato solves an exercise, the equation transforms step by step and the graph is drawn. This is a built-in example. |
-| 0:26 | Library with two sample notes | These two are sample notes that ship with the app. |
-| 0:32 | Home, "Add the Bellman board" | A generated whiteboard stands in for a real photo. |
-| 0:37 | Consent sheet, accepted | The app asks before any cloud model is used. |
-| 0:44 | Note page: reading, then organizing (wait cut) | Reading the board runs on the cloud model. |
-| 0:48 | Receipt "In the cloud", reason shown | The receipt shows the route the SDK actually took. |
-| 0:58 | "Give me a hint" → Nudge, "I need another hint" → Hint | It gets a hint ladder. It teaches instead of answering. |
-| 1:13 | "Connected to your note" → "See original note" | It connects the exercise to a note you already have. |
-| 1:34 | First step, then "Show the full solution": the board writes V(s) = 0.7 · (2 + 0.9 · 10) = 7.7 step by step | The full solution is long reasoning, so it goes to the cloud model. It plays on the board, one step at a time. |
-| 1:46 | Practice: question, See answer, I remembered | Practice turns the note into a question you answer from memory. |
-| 1:58 | Review scheduled | The review comes back over the following days. |
-| 2:05 | Capture screen, network off: photo saved and waiting | Now the connection drops. A new photo is saved at once and waits. |
-| 2:17 | Back online: the note finishes by itself | Back online, the note finishes by itself, with no taps. |
-| 2:22 | Capture with "Keep on this device" checked | This one is marked private before it is saved. |
-| 2:28 | Private note: "Private note. It stays here until this device has a local AI model." | Mark a note private and it never leaves this device. |
-| 2:36 | Caption only | On a computer with Gemini Nano, the same hints run locally. Every answer here came from the cloud model. |
-| 2:44 | Title card and project line | Snap it now. Understand it al rato. Open source (Apache-2.0) · Built with Firebase AI Logic · alrato-e3564.web.app |
+| 0:00 | Card: **alRato** · For students who photograph the board in class, then get lost in the steps at home. | Who it is for, and the problem |
+| 0:05 | Card: **Snap it. It is solved, drawn and checked.** · Firebase AI Logic routes every task: Gemini in the cloud reads and reasons; this device checks the answer with arithmetic, draws it and keeps the student’s history. | How the work is split through Firebase AI Logic |
+| 0:16 | The camera opens and takes the photo | What the student does |
+| 0:21 | The consent sheet before the first cloud call | That nothing goes to the cloud without the student's OK |
+
+## How it is made
+
+- **Desktop, the real app, real models.** Recorded at 1280 × 720 on a Windows computer, in Microsoft Edge started by the recorder's launcher, against the hosted app at `alrato-e3564.web.app`, in a fresh browser profile. Every receipt, solution, check, feedback card and request count on screen is what the app produced during that run. Apart from the two generated images, the title cards and captions drawn over the page, and the cut waits, all described below, nothing is staged, edited or mocked.
+- **The camera image is generated.** The browser's test camera (`--use-file-for-fake-video-capture`) plays a prepared image of a handwritten notebook page that reads "Exercise 3 · Solve for x", "x² − 2x − 3 = 0" and "(then sketch the parabola)". The app treats it as a live camera and crops the shot to its frame, as it would a real photo. The YouTube description says so.
+- **The private board is a generated image too**, and its caption says so.
+- **Consent.** The consent sheet appears before the first cloud call, and the recorder accepts it on screen, on the team's own fresh profile.
+- **Cuts remove waiting, never results.** Two waits on a real model are cut: reading and organizing the photo, and the rest of the solve after about five seconds of the moving-characters board. The receipts, times and text that appear are untouched.
+- **Normal speed.** The plan fits in about two minutes at 1×, so the build needs no speed-up (leave `SPEED` unset). Where a caption would be on screen too briefly to read (the build allows about 3.3 words a second, and never less than 2.8 s), the build holds the frame under it a little longer.
+- **No Gemini Nano on that computer.** Every AI answer in the video comes from the cloud, and the private-note scene says so. The on-device route is covered by the automated tests and by the virtual-machine run described in the README. The video shows no on-device receipt, because none was produced.
+
+## Shot list and timing
+
+The times are estimates from the recorder's waits, for a solution video of about 16 seconds played at 1×. The real times come from the `.srt` that the build writes; check the length the build prints before uploading.
+
+| ≈ Start | Scene | On screen | Caption |
+|---|---|---|---|
+| 0:00 | Title card 1 | Dark card | 1 |
+| 0:05 | Title card 2 | Dark card | 2 |
+| 0:16 | Camera | The home screen for a moment, then the camera full screen with its frame over the notebook page; the shutter | 3 |
+| 0:21 | Consent | The consent sheet, then **I am 18+ and I agree** | 4 |
+| 0:27 | Reading in the cloud | The note opens with the photo and **Reading your photo…** over a scanning frame; the wait is cut | 5 |
+| 0:31 | Solving | The dark board of moving math characters with "Solving… N s"; the rest of the wait is cut | 6 |
+| 0:37 | The solution video | Each step written glyph by glyph on the left while the parabola is drawn on the right, the answers landing on the graph as they are written | 7 |
+| 0:46 | The device check | The final answer boxed, then the green stamp "Checked on this device, without AI: …" with the values the device computed | 8 |
+| 0:56 | Feedback | The **Feedback** card: Method, Key idea, Common mistake | 9 |
+| 1:03 | Proof | **How alRato solved it**, with each step and where it ran, the receipt, and "Measured by your browser: 1 request to the cloud model for this answer." (more when a backup model or the correction was needed) | 10 |
+| 1:10 | Practice | **Practice**, **See answer**, **I remembered**, and the next review scheduled | 11 |
+| 1:18 | Try an exercise | Home, with the six one-tap sample exercises | 12 |
+| 1:24 | Your AI | **Your agent: each model on what it does best**: which model does each job, and where | 13 |
+| 1:31 | Private capture | The camera again, **Only on this device** switched on, a board image chosen from the gallery input | 14 |
+| 1:36 | The private note waits | "Private note. It stays here until this device has a local AI model." | 15 |
+| 1:44 | Closing card | The project line | 16 |
+| ≈1:50 | End | | |
+
+The recorder reads the solution video's length from its clock, counting it as at least 8 and at most 24 seconds, and keeps 0.6 of that under caption 7 and the rest plus 3 seconds under caption 8. A longer solution moves every later scene by up to about 8 seconds; the total stays near 2:00, well under 2:55.
+
+## Captions
+
+The exact text, in order, as the recorder writes it. A title card shows a title and a line under it, separated here by "·".
+
+1. **alRato** · For students who photograph the board in class, then get lost in the steps at home.
+2. **Snap it. It is solved, drawn and checked.** · Firebase AI Logic routes every task: Gemini in the cloud reads and reasons; this device checks the answer with arithmetic, draws it and keeps the student’s history.
+3. The camera opens like a math scanner. Here the browser's test camera shows a prepared notebook page.
+4. The app asks before any cloud model is used. Only the student can agree to it.
+5. Cloud: Gemini reads the handwriting through Firebase AI Logic, protected by App Check.
+6. Cloud: a thinking Gemini model solves it. While it reasons, the board fills with moving math.
+7. The solution plays like a math video: each line is written letter by letter while the graph moves with it.
+8. This device: it puts the answers back into the equation. Plain arithmetic, no AI.
+9. Only then the feedback: the method, the key idea and the usual mistake for this exercise.
+10. Each step says where it ran. And the browser itself counts the requests that reached the cloud.
+11. Practice brings the idea back over the next days, so it sticks.
+12. No camera? Six exercises run the same real pipeline in one tap.
+13. Your AI shows which model does each job, and where. Remote Config swaps models without a new build.
+14. A handwritten board stands in for a real photo. This one is marked private before it is saved.
+15. Mark a note private and it never leaves this device. This computer has no local model, so the note waits instead of going to the cloud.
+16. **Snap it now. Understand it al rato.** · Open source (Apache-2.0) · Built with Firebase AI Logic · alrato-e3564.web.app
+
+Three captions depend on the run: 4 needs the consent sheet, which a fresh profile always shows; 6 needs the moving-characters board, which is on screen while the solve is still running; 11 needs the **Practice** button, which appears when the solution proposes a question.
 
 ## What the video does not show
 
 - An on-device receipt ("On this device · nothing sent"). That needs a computer with Gemini Nano.
-- The device's own check of a cloud solution in legible form ("Checked on this device, without AI: f(−3) = 0 · f(1) = 0"). It appears in the app under any solution whose exercise is a function or an equation in x; the Bellman exercise is neither.
-- A phone, the camera, or a real photo.
-- Sync between devices.
+- A phone, a real camera or a real photograph.
+- **Hints first** and its ladder of nudge, hint, first step and full solution.
+- The escalated correction. It happens only when the device proves a first answer wrong, and a recording cannot force that.
+- Feedback shaped by the student's history. The recording profile is new and has no history yet, so the history line under the feedback does not appear.
+- A connection to an older note, and sync between devices.
+
+## YouTube
+
+Title:
+
+```text
+alRato: snap a math exercise, solved, drawn and checked (Firebase AI Logic, #BuildHybridAI)
+```
+
+Description:
+
+```text
+alRato is for students who photograph exercises in class, then get lost in the steps at home. Gemini in the cloud reads and solves the exercise through Firebase AI Logic. The device checks the answer with plain arithmetic and no AI, plays the solution like an animated math video, and brings the idea back as spaced practice. On a computer with Gemini Nano, hints and private notes run on the device through the same SDK.
+
+How this video was made: recorded at 1280 × 720 in a desktop browser against the hosted app, in a fresh profile. The camera image is a generated notebook page fed to the browser's test camera, and the private board is a generated image. Waits on model calls are cut; nothing else is edited. The recording computer has no Gemini Nano, so every AI answer here came from the cloud.
+
+Try it: https://alrato-e3564.web.app
+Code (Apache-2.0): https://github.com/ryosakkkkk/alRato
+Built with Claude Code, an AI coding assistant.
+```
+
+Set the video to **Public**, then paste its link into the Devpost video field and into the README.
 
 ## Rules we kept
 
-1. Every receipt on screen comes from the run.
+1. Every receipt, solution, check and count on screen comes from the run.
 2. No on-device receipt appears unless Gemini Nano produced it. None does here.
-3. No third-party logos. Firebase appears as text only.
-4. No personal data: a fresh browser profile, no account, no name or email on screen.
+3. Generated images are disclosed: the private board in its caption, the camera page in the description.
+4. No third-party logos. Firebase and Gemini appear as text only.
+5. No personal data: a fresh browser profile, no account, no name or email on screen.

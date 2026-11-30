@@ -139,8 +139,8 @@ code { font-size: 0.85em; background: var(--chip); padding: 1px 6px; border-radi
 .aurora span:nth-child(3) { width: 60vmax; height: 60vmax; top: -26vmax; left: -22vmax; background: var(--glow-3); animation-duration: 30s; animation-delay: -15s; }
 .aurora span:nth-child(4) {
   width: 120vmax; height: 9vmax; top: 6vh; right: -40vmax; border-radius: 999px;
-  background: linear-gradient(90deg, transparent, var(--streak), transparent);
-  filter: blur(26px); transform: rotate(-28deg); animation: none;
+  background: transparent;
+  filter: none; transform: rotate(-28deg); animation: none;
 }
 @keyframes drift {
   from { transform: translate3d(0, 0, 0) scale(1); }
@@ -524,7 +524,7 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
   position: absolute; z-index: 3; top: 0; left: 0; right: 0;
   display: grid; grid-template-columns: 46px minmax(0, 1fr) 46px; align-items: center; gap: 8px;
   padding: calc(12px + env(safe-area-inset-top)) 14px 14px;
-  background: linear-gradient(rgb(0 0 0 / 0.5), transparent);
+  background: rgb(0 0 0 / 0.42);
 }
 .cam-icon, .cam .round-btn {
   display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; color: #fff;
@@ -550,7 +550,7 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
   position: absolute; z-index: 3; left: 0; right: 0; bottom: 0;
   display: flex; flex-direction: column; align-items: stretch; gap: 14px;
   padding: 34px 18px calc(22px + env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.62) 38%);
+  background: rgb(0 0 0 / 0.5);
 }
 .cam-extras { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .cam-chip {
@@ -799,8 +799,7 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
 }
 .board::before {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background-image: linear-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.045) 1px, transparent 1px);
-  background-size: 22px 22px;
+  background-image: none;
 }
 .board .katex { color: #fff; }
 .board .text-link { color: #c4b5fd; text-decoration-color: rgb(196 181 253 / 0.4); }
@@ -1116,8 +1115,8 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
 .empty-title { font-size: 1.3rem; font-weight: 750; letter-spacing: -0.02em; color: var(--ink); }
 .skeleton {
   height: 60vh; border-radius: var(--r-l);
-  background: linear-gradient(100deg, var(--glass) 30%, var(--glass-strong) 50%, var(--glass) 70%);
-  background-size: 240% 100%; animation: shimmer 1.3s linear infinite;
+  background: var(--glass-strong);
+  animation: skeleton-breathe 1.3s ease-in-out infinite;
 }
 @keyframes shimmer { to { background-position: -240% 0; } }
 
@@ -1153,3 +1152,5 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
   }
   .aurora span { animation: none; }
 }
+
+@keyframes skeleton-breathe { 50% { opacity: 0.55; } }
