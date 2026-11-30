@@ -22,7 +22,7 @@ Still open, for the team, in this order:
 | Firebase AI Logic imported and really called | [`src/ai/engine.ts`](../../src/ai/engine.ts) |
 | All of the app's AI inference goes through Firebase AI Logic | Every model call is in [`src/ai/engine.ts`](../../src/ai/engine.ts). The experimental WebLLM phone model is compiled out of the contest build ([`src/env.d.ts`](../../src/env.d.ts), [`vite.config.ts`](../../vite.config.ts), [`src/ai/localModel.ts`](../../src/ai/localModel.ts)) |
 | English description: how AI Logic is used, features, value | Section 3 and the [README](../../README.md) |
-| Video of 3 minutes or less, public on YouTube, in English | [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md): about 2 minutes, English captions burned in. **Upload pending** |
+| Video of 3 minutes or less, public on YouTube, in English | [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md): about 2 minutes, English captions burned in and an English voice-over (Windows text-to-speech). **Upload pending** |
 | First 30 seconds: who it is for, the problem, how Firebase AI Logic is used | Title cards at 0:00 and about 0:05 in the video |
 | App supports English | English and Spanish ([`src/i18n/`](../../src/i18n)) |
 | App Check | [`src/firebase/app.ts`](../../src/firebase/app.ts) |
