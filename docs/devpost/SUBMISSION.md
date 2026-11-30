@@ -6,16 +6,15 @@ Ready-to-paste text for every field of the #BuildHybridAI entry. Copy what is in
 
 Last updated November 30, 2026. The deadline is **November 30, 2026, 2:00 PM PT**.
 
-Done: the Firebase project with AI Logic, App Check and Remote Config, the public repository, and Devpost steps 1 to 4 except the demo video link, filled with the texts of November 27. The solve-first code is committed and pushed (commit `5bffbd3`, November 30), and on November 30 the hosted app was serving that build, which has no WebLLM chunk.
+Done (November 30): the final code is committed, pushed and deployed (`bac363c`), with the Remote Config template deployed (version 2: gemini-3.5-flash-lite as the solver, gemini-3.5-flash for corrections). Unit tests and the end-to-end suite pass (1268 of 1268 checks). The app as shipped was evaluated on 51 exercises ([EVALUATION.md](../EVALUATION.md)). The demo video is recorded and built (`.local/video/out/`, kept outside the repository), with its English captions in [`docs/demo/subtitles-en.srt`](../demo/subtitles-en.srt).
 
-Still open, in this order:
+Still open, for the team, in this order:
 
-1. **Commit and push these three documents** (`README.md`, this file and [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md)), so the repository matches these texts. Leave the untracked `tests/tmp-regrade.test.ts` out: it reads local evaluation files and would fail `npm test` on a clean clone.
-2. **Make sure the Remote Config template is deployed** (`npx firebase-tools deploy --only remoteconfig`). Values on the server override the defaults in the code, and the earlier template put gemini-3.8-flash first in `model_reasoning`. If the code changes again, run `npm run build` before `npx firebase-tools deploy --only hosting`: Hosting serves whatever is in `dist`.
-3. **Replace the Devpost texts with the ones below.** The November 27 texts still describe the hint ladder as the main flow and list the phone model that is now compiled out.
-4. **The demo video must still be uploaded to YouTube** as a public video, in English, under 3 minutes ([`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md)). Then paste its link into the Devpost video field and into the README, where a TODO marks the place.
-5. **Tick the eligibility and attestation checkboxes.**
-6. **The final Submit must be pressed by the team.** Saving a draft is not submitting.
+1. **Upload the demo video to YouTube** as a **Public** video, with the title and description in [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md#youtube). The captions are burned into the video, so do not add a caption track too.
+2. **Replace the Devpost texts with the ones below.** The November 27 texts still describe the hint ladder as the main flow and list the phone model that is now compiled out.
+3. **Paste the YouTube link** into the Devpost video field (and, if you like, into the README, where a TODO marks the place).
+4. **Tick the eligibility and attestation checkboxes.**
+5. **Press Submit before 2:00 PM PT (5:00 PM in Peru).** Saving a draft is not submitting.
 
 | Contest requirement | Where it is met |
 |---|---|
