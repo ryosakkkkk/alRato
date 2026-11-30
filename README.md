@@ -172,7 +172,11 @@ The full design, with sequence and state diagrams, is in [docs/ARCHITECTURE.md](
 
 ## Measured, not assumed
 
-alRato shows a full solution the moment an exercise is read, so the solver has to be right. We chose it by measurement, not by its name. [`scripts/eval-solver.mjs`](scripts/eval-solver.mjs) solves 51 exercises in Spanish with known answers (48 from public textbooks and university problem sets, plus 3 smoke tests; 17 basic, 19 medium and 12 hard) with the app's own agent, through Firebase AI Logic, with App Check, the production prompts, the device check and its single correction. A separate grader ([`src/core/grade.ts`](src/core/grade.ts)) compares each final answer with the known one; the device check never sees the answer key. Each run fixed the solver to one model with high thinking, on the free tier.
+alRato shows a full solution the moment an exercise is read, so the solver has to be right. We chose it by measurement, not by its name. [`scripts/eval-solver.mjs`](scripts/eval-solver.mjs) solves 51 exercises in Spanish with known answers (48 from public textbooks and university problem sets, plus 3 smoke tests; 17 basic, 19 medium and 12 hard) with the app's own agent, through Firebase AI Logic, with App Check, the production prompts, the device check and its single correction. A separate grader ([`src/core/grade.ts`](src/core/grade.ts)) compares each final answer with the known one; the device check never sees the answer key.
+
+**The app as shipped** (November 30, production Remote Config, no override): **50 of 50 gradable answers correct** (the 51st, x = ±√6, was also right but hidden from the grader by a formatting glitch, now fixed), **30 of 51 confirmed by the device with no AI**, **no false "Checked on this device" and no correct answer flagged as wrong**, median 10.4 s to the full solution (p90 16.4 s, max 21 s). Details in [docs/EVALUATION.md](docs/EVALUATION.md).
+
+To choose the solver, earlier runs fixed it to one model at a time, with high thinking, on the free tier:
 
 | Solver model (high thinking) | Correct final answer | Median time | Device check confirmed | Notes |
 |---|---|---|---|---|

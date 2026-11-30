@@ -116,6 +116,7 @@ export const en = {
   'detail.backToLibrary': 'Back to library',
   'detail.thinkingDevice': 'Thinking on this device…',
   'detail.thinking': 'Thinking…',
+  'detail.earlierHints': 'Hints you asked for earlier',
   'detail.photoAlt': 'Photo of your note: {title}',
   'detail.asExercise': 'Is it a problem to solve? Solve it step by step',
 
@@ -124,13 +125,14 @@ export const en = {
   'net.one': 'Measured by your browser: 1 request to the cloud model for this answer.',
   'net.many': 'Measured by your browser: {n} requests to the cloud models for this answer.',
   'solve.solving': 'Solving… {s} s',
+  'solve.solvingNow': 'Solving…',
   'solve.solvingSub': 'A cloud model reasons it out; then this device checks the answer, without AI.',
   'solve.solvingSubDevice': 'Solving on this device, with nothing sent; then it checks the answer, without AI.',
   'feedback.title': 'Feedback',
   'feedback.method': 'Method',
   'feedback.keyIdea': 'Key idea',
   'feedback.mistake': 'Common mistake',
-  'feedback.memory': 'From your notes on this device: you find {topics} hard, so this feedback focuses there.',
+  'feedback.memory': 'alRato told the tutor what you find hard, from your notes on this device: {topics}.',
   'ai.helpModeTitle': 'When you photograph an exercise',
   'ai.helpMode.solve': 'Solve it right away',
   'ai.helpMode.solveHint': 'The full solution first, animated step by step, then feedback and practice.',
@@ -464,6 +466,7 @@ export const en = {
   'video.demo1': 'Solve $-x^2-2x=-3$',
   'video.demo2': 'Compute $\\int_0^2 x^2\\,dx$',
   'video.demo3': 'Find $\\sin\\left(\\frac{\\pi}{6}\\right)$',
+  'solve.solvingSr': 'Solving. The solution will appear below when it is ready.',
 } as const;
 
 export type MessageKey = keyof typeof en;

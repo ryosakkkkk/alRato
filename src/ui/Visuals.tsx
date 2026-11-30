@@ -3,16 +3,21 @@ import type { VisualKind, VisualSpec } from '../core/types';
 import { explicitAnswers } from '../core/verifier';
 import {
   angleTex,
-  curveEnd,
+  derivativeStatement,
   equalScale,
   exactTex,
   integrate,
   makePlot,
   niceTicks,
   plainToTex,
-  plotPath,
+  plotTrace,
+  slope,
+  traceAt,
+  traceOf,
+  tracePolylines,
   visualModel,
   type Plot,
+  type Trace,
   type VisualModel,
 } from '../core/visual';
 import { useI18n } from '../i18n';
@@ -27,7 +32,8 @@ import { answerTime, buildTimeline, progress, timeGroup, VideoClock, WRITE, type
  * answers appear on the picture at the moment they are written in the text, in the same amber. Each
  * scene is drawn at its real size in pixels (so lines stay one or two pixels thin) and every moving
  * part is set from the video's clock through refs: React renders a scene only when its size changes.
- * The solver only names the picture and its formulas; every coordinate is computed on the device.
+ * The solver only names the picture and its formulas; every coordinate is computed on the device,
+ * lengths included, so drawing a frame never asks the browser for layout.
  */
 
 const CYAN = '#22d3ee';
@@ -39,7 +45,6 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** Manim's "smooth": slow in, slow out. */
 const smooth = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2);
 const easeOut = (k: number) => 1 - (1 - k) ** 3;
-const backOut = (k: number) => 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2;
 const part = ([a, b]: Span, from: number, to: number): Span => [a + (b - a) * from, a + (b - a) * to];
 const span = (tl: Timeline, name: string): Span => tl.phases[name] ?? [0, 1];
 const num = (v: number) => (Number.isFinite(v) ? String(Math.round(v * 100) / 100) : '0');
@@ -83,7 +88,7 @@ class Painter {
     this.attr(el, 'opacity', k > 0.001 ? 1 : 0);
   }
 
-  /** A dashed line grown by moving its end, so its own dash pattern stays. */
+  /** A line grown by moving its end, so its own dash pattern stays. */
   grow(el: Element | null | undefined, x1: number, y1: number, x2: number, y2: number, k: number): void {
     if (!el) return;
     this.attr(el, 'x1', x1);
@@ -128,16 +133,30 @@ function useFrame(video: VideoHandle, draw: (time: number, tl: Timeline) => void
   );
 }
 
+/** Live numbers for the HUD, in the reader's language; a pair is "(1,00; 2,00)" where the comma is the decimal mark. */
 function useReadout() {
   const { lang } = useI18n();
   return useMemo(() => {
     const format = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return (v: number) => (Number.isFinite(v) ? format.format(Math.abs(v) < 0.005 ? 0 : v).replace('-', '−') : '—');
+    const read = (v: number) => (Number.isFinite(v) ? format.format(Math.abs(v) < 0.005 ? 0 : v).replace('-', '−') : '—');
+    const comma = format.format(1.5).includes(',');
+    const pair = (a: number, b: number) => `(${read(a)}${comma ? '; ' : ', '}${read(b)})`;
+    return { read, pair };
+  }, [lang]);
+}
+
+/** Tick numbers in the reader's language: 0,5 in Spanish, 0.5 in English. */
+function useTickFormat() {
+  const { lang } = useI18n();
+  return useMemo(() => {
+    const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 3 });
+    return (v: number) => format.format(v).replace('-', '−');
   }, [lang]);
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Labels on the picture: KaTeX, written glyph by glyph like the text, in the colour of their object.
+ * Where labels go: real sizes, measured once KaTeX has set them, kept clear of curves, lines, axes
+ * and each other. An answer on the axis comes first and the tick numbers under it step aside.
  * ---------------------------------------------------------------------------------------------- */
 
 type Anchor = 'c' | 'l' | 'r' | 't' | 'b' | 'tl' | 'tr' | 'bl' | 'br';
@@ -154,32 +173,322 @@ const ANCHORS: Record<Anchor, string> = {
   br: 'translate(-100%, -100%)',
 };
 
+/** Which way a label's box lies from its spot, to push it further out when the spot is taken. */
+const AWAY: Record<Anchor, [number, number]> = {
+  c: [0, 0],
+  l: [1, 0],
+  r: [-1, 0],
+  t: [0, 1],
+  b: [0, -1],
+  tl: [0.71, 0.71],
+  tr: [-0.71, 0.71],
+  bl: [0.71, -0.71],
+  br: [-0.71, -0.71],
+};
+
+interface Spot {
+  x: number;
+  y: number;
+  anchor: Anchor;
+  /** A label far from its point gets a thin line back to it. */
+  leader?: { x: number; y: number };
+}
+
+export interface Box {
+  left: number;
+  top: number;
+  w: number;
+  h: number;
+}
+
 interface Label {
   key: string;
   tex: string;
   color: string;
-  x: number;
-  y: number;
-  anchor: Anchor;
+  /** Places to try, best first. */
+  spots: Spot[];
   /** When the label starts to be written. */
   at: (tl: Timeline) => number;
   size?: 'sm' | 'md';
+  /** Left out when every place is taken, rather than written over something. */
+  optional?: boolean;
+  /** Placed before the tick numbers, which step aside for it: an answer on the axis. */
+  priority?: boolean;
+  /** Moved by the scene on every frame (h and Δy): the layout leaves it alone. */
+  free?: boolean;
+  /** The x of the point an answer names on the axis, where the tick number gives way. */
+  near?: number;
 }
 
-function SceneLabels({ labels, video, registry }: { labels: Label[]; video: VideoHandle; registry?: Record<string, HTMLElement> }) {
+/** What labels keep clear of, in the scene's pixels. */
+export interface Obstacles {
+  /** Curves and lines, as flat polylines [x0, y0, x1, y1, ...]. */
+  lines: ArrayLike<number>[];
+  /** Dots, arrow tips and other small things. */
+  boxes: Box[];
+}
+
+export function boxOf(spot: Spot, w: number, h: number): Box {
+  const dx = spot.anchor.includes('l') ? 0 : spot.anchor.includes('r') ? -w : -w / 2;
+  const dy = spot.anchor.startsWith('t') ? 0 : spot.anchor.startsWith('b') ? -h : -h / 2;
+  return { left: spot.x + dx, top: spot.y + dy, w, h };
+}
+
+/** Whether two boxes come closer than `gap` pixels. */
+const overlaps = (a: Box, b: Box, gap = 4) => a.left < b.left + b.w + gap && b.left < a.left + a.w + gap && a.top < b.top + b.h + gap && b.top < a.top + a.h + gap;
+
+/** Whether the segment from (x0, y0) to (x1, y1) passes through the box (Liang–Barsky). */
+export function segmentHits(x0: number, y0: number, x1: number, y1: number, box: Box): boolean {
+  const right = box.left + box.w;
+  const bottom = box.top + box.h;
+  if (Math.max(x0, x1) < box.left || Math.min(x0, x1) > right || Math.max(y0, y1) < box.top || Math.min(y0, y1) > bottom) return false;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const edges: [number, number][] = [
+    [-dx, x0 - box.left],
+    [dx, right - x0],
+    [-dy, y0 - box.top],
+    [dy, bottom - y0],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+  }
+  return t0 <= t1;
+}
+
+/** Whether two segments cross. */
+function segmentsCross(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): boolean {
+  const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  return d1 * d2 < 0 && d3 * d4 < 0;
+}
+
+/** How many segments of the polylines pass through the box. */
+function hits(lines: ArrayLike<number>[], box: Box, stopAt = Infinity): number {
+  let count = 0;
+  for (const line of lines) {
+    for (let k = 2; k + 1 < line.length; k += 2) {
+      if (segmentHits(line[k - 2], line[k - 1], line[k], line[k + 1], box)) {
+        count += 1;
+        if (count >= stopAt) return count;
+      }
+    }
+  }
+  return count;
+}
+
+const inflate = (box: Box, by: number): Box => ({ left: box.left - by, top: box.top - by, w: box.w + 2 * by, h: box.h + 2 * by });
+
+interface Placed {
+  box: Box;
+  spot: Spot;
+  /** Nothing crosses it. When false, the label gets a solid backing so no line runs through its letters. */
+  clear: boolean;
+}
+
+interface PlaceInput {
+  key: string;
+  spots: Spot[];
+  w: number;
+  h: number;
+  optional?: boolean;
+  priority?: boolean;
+  /** The x of the point an answer names on the axis: a tick number right there gives way to it. */
+  near?: number;
+}
+
+/** The part of a leader line that matters: from a little off its point to the label's nearest side. */
+function leaderSegment(spot: Spot, box: Box): [number, number, number, number] | null {
+  if (!spot.leader) return null;
+  const { x, y } = spot.leader;
+  const tx = Math.max(box.left, Math.min(box.left + box.w, x));
+  const ty = Math.max(box.top, Math.min(box.top + box.h, y));
+  const length = Math.hypot(tx - x, ty - y);
+  if (length < 12) return null;
+  const k = 9 / length;
+  return [x + (tx - x) * k, y + (ty - y) * k, tx, ty];
+}
+
+/**
+ * Where each label goes, from its real size. Answers (priority) are placed first and only keep
+ * clear of the picture; then tick numbers that would sit under a label, or that a curve crosses,
+ * are hidden; then the other labels are placed clear of everything left. When none of a label's
+ * spots is free, it is pushed further out from them step by step; an optional label that still
+ * finds no room is left out, any other takes the place with the fewest collisions.
+ */
+export function placeLabels(
+  items: PlaceInput[],
+  obstacles: Obstacles,
+  bounds: { w: number; h: number; bottom: number },
+  ticks: (Box & { xAxis?: boolean })[],
+): { placed: Map<string, Placed | null>; hiddenTicks: Set<number> } {
+  const placed = new Map<string, Placed | null>();
+  const taken: Box[] = [];
+  const hiddenTicks = new Set<number>();
+  const outside = (box: Box) => box.left < 3 || box.top < 2 || box.left + box.w > bounds.w - 3 || box.top + box.h > bounds.bottom;
+  const score = (box: Box, avoidTicks: boolean, stopAt = Infinity): number => {
+    let s = outside(box) ? 100 : 0;
+    for (const other of taken) if (overlaps(box, other, 5)) s += 8;
+    for (const other of obstacles.boxes) if (overlaps(box, other, 2)) s += 4;
+    if (avoidTicks) ticks.forEach((tick, i) => {
+      if (!hiddenTicks.has(i) && overlaps(box, tick, 3)) s += 3;
+    });
+    if (s >= stopAt) return s;
+    return s + hits(obstacles.lines, inflate(box, 3), stopAt - s);
+  };
+  const place = (item: PlaceInput, avoidTicks: boolean) => {
+    let best: Placed | null = null;
+    let bestScore = Infinity;
+    for (let step = 0; step <= 6 && bestScore > 0; step += 1) {
+      for (const spot of item.spots) {
+        const [ax, ay] = AWAY[spot.anchor];
+        if (step > 0 && ax === 0 && ay === 0) continue;
+        const moved = step === 0 ? spot : { ...spot, x: spot.x + ax * 8 * step, y: spot.y + ay * 8 * step };
+        const box = boxOf(moved, item.w, item.h);
+        const own = score(box, avoidTicks, bestScore);
+        let s = own;
+        // A leader line that crosses the picture is a collision too, and a long one is worse.
+        const leader = leaderSegment(moved, box);
+        if (leader && s < bestScore) {
+          const [x0, y0, x1, y1] = leader;
+          s += 1 + Math.hypot(x1 - x0, y1 - y0) / 400;
+          for (const line of obstacles.lines) {
+            for (let k = 2; k + 1 < line.length; k += 2) if (segmentsCross(x0, y0, x1, y1, line[k - 2], line[k - 1], line[k], line[k + 1])) s += 3;
+          }
+        }
+        if (s < bestScore) {
+          bestScore = s;
+          best = { box, spot: moved, clear: own === 0 };
+          if (s === 0) break;
+        }
+      }
+    }
+    if (!best || (bestScore > 0 && item.optional)) {
+      placed.set(item.key, null);
+      return;
+    }
+    placed.set(item.key, best);
+    taken.push(best.box);
+  };
+  for (const item of items) if (item.priority) place(item, false);
+  // Tick numbers give way to the answers (and to the point an answer names), and to any curve or line that crosses them.
+  const nears = items.filter((item) => item.priority && item.near !== undefined && placed.get(item.key)).map((item) => item.near as number);
+  ticks.forEach((tick, i) => {
+    const centre = tick.left + tick.w / 2;
+    const named = tick.xAxis === true && nears.some((x) => Math.abs(x - centre) < 14);
+    if (named || taken.some((box) => overlaps(box, tick, 3)) || hits(obstacles.lines, inflate(tick, 1), 1) > 0) hiddenTicks.add(i);
+  });
+  for (const item of items) if (!item.priority) place(item, true);
+  ticks.forEach((tick, i) => {
+    if (taken.some((box) => overlaps(box, tick, 2))) hiddenTicks.add(i);
+  });
+  return { placed, hiddenTicks };
+}
+
+const NO_OBSTACLES: Obstacles = { lines: [], boxes: [] };
+
+/** The labels of a scene: KaTeX, written glyph by glyph like the text, in the colour of their object. */
+function SceneLabels({
+  labels,
+  video,
+  size,
+  obstacles = NO_OBSTACLES,
+  registry,
+}: {
+  labels: Label[];
+  video: VideoHandle;
+  size: { w: number; h: number };
+  obstacles?: Obstacles;
+  registry?: Record<string, HTMLElement>;
+}) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const root = host.current;
     if (!root) return;
+    const elements = new Map<string, HTMLElement>();
     const glyphs = new Map<string, Glyph[]>();
     root.querySelectorAll<HTMLElement>('[data-label]').forEach((el) => {
       const key = el.dataset.label ?? '';
+      elements.set(key, el);
       if (registry) registry[key] = el;
       glyphs.set(key, collectGlyphs(el));
     });
+    const leaders = new Map<string, HTMLElement>();
+    root.querySelectorAll<HTMLElement>('[data-leader]').forEach((el) => leaders.set(el.dataset.leader ?? '', el));
+    const ticks = [...(root.parentElement?.querySelectorAll<SVGGraphicsElement>('[data-tick]') ?? [])];
+    const solid = new Set<string>();
+
+    const layout = () => {
+      const items: PlaceInput[] = [];
+      for (const label of labels) {
+        const el = elements.get(label.key);
+        if (!el || label.free) continue;
+        items.push({ key: label.key, spots: label.spots, w: el.offsetWidth + 2, h: el.offsetHeight + 2, optional: label.optional, priority: label.priority, near: label.near });
+      }
+      const tickBoxes = ticks.map((tick) => {
+        const xAxis = !tick.classList.contains('sv-tick-y');
+        try {
+          const b = tick.getBBox();
+          return { left: b.x, top: b.y, w: b.width, h: b.height, xAxis };
+        } catch {
+          return { left: -99, top: -99, w: 0, h: 0, xAxis };
+        }
+      });
+      const { placed, hiddenTicks } = placeLabels(items, obstacles, { w: size.w, h: size.h, bottom: size.h - 15 }, tickBoxes);
+      ticks.forEach((tick, i) => tick.style.setProperty('visibility', hiddenTicks.has(i) ? 'hidden' : ''));
+      for (const item of items) {
+        const el = elements.get(item.key);
+        const spot = placed.get(item.key);
+        if (!el) continue;
+        el.style.display = spot ? '' : 'none';
+        const line = leaders.get(item.key);
+        if (line) line.style.display = 'none';
+        if (!spot) continue;
+        // No free place on a small picture: a solid patch of the board under the letters keeps them readable.
+        el.classList.toggle('sv-label-solid', !spot.clear);
+        if (spot.clear) solid.delete(item.key);
+        else solid.add(item.key);
+        el.style.left = `${num(spot.box.left + 1)}px`;
+        el.style.top = `${num(spot.box.top + 1)}px`;
+        el.style.transform = 'none';
+        if (line && spot.spot.leader) {
+          // From the point to the nearest side of the label.
+          const { x, y } = spot.spot.leader;
+          const tx = Math.max(spot.box.left, Math.min(spot.box.left + spot.box.w, x));
+          const ty = Math.max(spot.box.top, Math.min(spot.box.top + spot.box.h, y));
+          const length = Math.hypot(tx - x, ty - y);
+          line.style.display = length > 6 ? '' : 'none';
+          line.style.left = `${num(x)}px`;
+          line.style.top = `${num(y)}px`;
+          line.style.width = `${num(Math.max(0, length - 3))}px`;
+          line.style.transform = `rotate(${num((Math.atan2(ty - y, tx - x) * 180) / Math.PI)}deg)`;
+        }
+      }
+    };
+    layout();
+    let alive = true;
+    void document.fonts?.ready.then(() => {
+      if (alive) layout();
+    });
+
     let writer: GlyphWriter | null = null;
     let builtFor: Timeline | null = null;
-    return video.clock.onFrame((time) => {
+    const off = video.clock.onFrame((time) => {
       const tl = video.timeline;
       if (!tl) return;
       if (tl !== builtFor) {
@@ -193,18 +502,32 @@ function SceneLabels({ labels, video, registry }: { labels: Label[]; video: Vide
         builtFor = tl;
       }
       writer?.render(time);
+      for (const label of labels) {
+        const line = leaders.get(label.key);
+        const k = smooth(progress(time, [label.at(tl), label.at(tl) + 320]));
+        if (line) line.style.opacity = (0.7 * k).toFixed(3);
+        // The backing comes with the label, so the line under it is whole until the label is written.
+        if (solid.has(label.key)) elements.get(label.key)?.style.setProperty('--sv-solid', k.toFixed(3));
+      }
     });
-  }, [labels, video, registry]);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [labels, video, registry, obstacles, size.w, size.h]);
   return (
     <div ref={host} className="sv-labels" aria-hidden="true">
       {labels.map((label) => (
-        <div
-          key={label.key}
-          data-label={label.key}
-          className={label.size === 'sm' ? 'sv-label sv-label-sm' : 'sv-label'}
-          style={{ left: label.x, top: label.y, transform: ANCHORS[label.anchor], color: label.color }}
-          dangerouslySetInnerHTML={{ __html: katexHtml(label.tex) }}
-        />
+        <div key={label.key}>
+          {label.spots.some((spot) => spot.leader) && <i className="sv-leader" data-leader={label.key} style={{ background: label.color, display: 'none' }} />}
+          <div
+            data-label={label.key}
+            className={label.size === 'sm' ? 'sv-label sv-label-sm' : 'sv-label'}
+            style={{ left: label.spots[0]?.x ?? 0, top: label.spots[0]?.y ?? 0, transform: ANCHORS[label.spots[0]?.anchor ?? 'c'], color: label.color }}
+            // An answer's fraction is set full size, as in the text: small digits are unreadable at this size.
+            dangerouslySetInnerHTML={{ __html: katexHtml(label.tex, label.size !== 'sm' && label.tex.includes('\\frac')) }}
+          />
+        </div>
       ))}
     </div>
   );
@@ -224,14 +547,27 @@ function Hud({ kind, color, bind }: { kind: VisualKind; color: string; bind: Bin
   );
 }
 
-/** The glow of the main curve and the tracer: a soft blur of the same solid colour under it. */
+/**
+ * The soft light of the strokes: a blur of the same solid colour under each one, subtle on every
+ * curve and line, stronger on the pen's tip. Plus the clip that keeps curves inside the picture.
+ */
 function Defs({ id, plot }: { id: string; plot: Plot }) {
   return (
     <defs>
       <filter id={`${id}-glow`} filterUnits="userSpaceOnUse" x={0} y={0} width={plot.w} height={plot.h}>
-        <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="blur" />
+        <feGaussianBlur in="SourceGraphic" stdDeviation="1.3" result="blur" />
         <feComponentTransfer in="blur" result="soft">
-          <feFuncA type="linear" slope="0.8" />
+          <feFuncA type="linear" slope="0.55" />
+        </feComponentTransfer>
+        <feMerge>
+          <feMergeNode in="soft" />
+          <feMergeNode in="SourceGraphic" />
+        </feMerge>
+      </filter>
+      <filter id={`${id}-tip`} x="-200%" y="-200%" width="500%" height="500%">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="blur" />
+        <feComponentTransfer in="blur" result="soft">
+          <feFuncA type="linear" slope="0.85" />
         </feComponentTransfer>
         <feMerge>
           <feMergeNode in="soft" />
@@ -246,7 +582,7 @@ function Defs({ id, plot }: { id: string; plot: Plot }) {
 }
 
 /* ------------------------------------------------------------------------------------------------
- * Axes with arrow tips, ticks and quiet numbers, grown like Manim's Create.
+ * Axes with solid arrow tips, ticks and quiet numbers, grown like Manim's Create.
  * ---------------------------------------------------------------------------------------------- */
 
 interface Tick {
@@ -266,16 +602,12 @@ interface AxesGeo {
   yTo: number;
   xticks: Tick[];
   yticks: Tick[];
-  /** Where the tick numbers are, so labels on the picture keep clear of them. */
-  numbers: Box[];
+  /** The axes as lines, and the arrow tips with their letters as boxes, for labels to keep clear of. */
+  lines: number[][];
+  marks: Box[];
 }
 
-const tickText = (v: number) => {
-  const rounded = Math.round(v * 1000) / 1000;
-  return String(Math.abs(rounded)).replace(/^/, rounded < 0 ? '−' : '');
-};
-
-function axesGeo(plot: Plot, avoidX: number[] = []): AxesGeo {
+function axesGeo(plot: Plot, format: (v: number) => string): AxesGeo {
   const { win } = plot;
   const ax = Math.round(win.y0 <= 0 && win.y1 >= 0 ? plot.py(0) : plot.bottom) + 0.5;
   const ay = Math.round(win.x0 <= 0 && win.x1 >= 0 ? plot.px(0) : plot.left) + 0.5;
@@ -283,66 +615,66 @@ function axesGeo(plot: Plot, avoidX: number[] = []): AxesGeo {
   const ys = niceTicks(win.y0, win.y1, Math.max(3, Math.min(7, Math.round((plot.bottom - plot.top) / 54))));
   const xticks = xs
     .filter((v) => Math.abs(v) > 1e-9)
-    .map((v) => ({ v, at: Math.round(plot.px(v)) + 0.5, label: tickText(v) }))
-    .filter((tick) => tick.at > plot.left + 6 && tick.at < plot.right - 10)
-    // An answer's label goes next to its point on the axis: the numbers there step aside.
-    .map((tick) => (avoidX.some((x) => Math.abs(x - tick.at) < 58) ? { ...tick, label: '' } : tick));
+    .map((v) => ({ v, at: Math.round(plot.px(v)) + 0.5, label: format(v) }))
+    .filter((tick) => tick.at > plot.left + 6 && tick.at < plot.right - 10 && Math.abs(tick.at - ay) > 8);
   const yticks = ys
     .filter((v) => Math.abs(v) > 1e-9)
-    .map((v) => ({ v, at: Math.round(plot.py(v)) + 0.5, label: tickText(v) }))
+    .map((v) => ({ v, at: Math.round(plot.py(v)) + 0.5, label: format(v) }))
     .filter((tick) => tick.at > plot.top + 10 && tick.at < plot.bottom - 6 && Math.abs(tick.at - ax) > 8);
-  const below = ax + 14 < plot.h - 18;
+  const xFrom = plot.left - 6;
   const xTo = plot.right + 6;
+  const yFrom = plot.bottom + 6;
   const yTo = plot.top - 4;
-  const numbers: Box[] = [
-    ...xticks.filter((tick) => tick.label).map((tick) => ({ left: tick.at - tick.label.length * 3.5 - 3, top: below ? ax + 5 : ax - 18, w: tick.label.length * 7 + 6, h: 13 })),
-    ...yticks.map((tick) => ({ left: ay - 9 - tick.label.length * 7, top: tick.at - 7, w: tick.label.length * 7 + 4, h: 13 })),
-    // The arrow tips and the letters x and y.
-    { left: ay - 6, top: yTo - 10, w: 30, h: 22 },
-    { left: xTo - 4, top: ax - 24, w: 22, h: 30 },
-  ];
-  return { plot, ax, ay, xFrom: plot.left - 6, xTo, yFrom: plot.bottom + 6, yTo, xticks, yticks, numbers };
+  return {
+    plot,
+    ax,
+    ay,
+    xFrom,
+    xTo,
+    yFrom,
+    yTo,
+    xticks,
+    yticks,
+    lines: [
+      [xFrom, ax, xTo + 10, ax],
+      [ay, yFrom, ay, yTo - 10],
+    ],
+    marks: [
+      { left: ay - 7, top: yTo - 12, w: 30, h: 22 },
+      { left: xTo - 4, top: ax - 24, w: 24, h: 30 },
+    ],
+  };
 }
 
 function AxesView({ geo, bind }: { geo: AxesGeo; bind: Bind }) {
   const { plot, ax, ay, xFrom, xTo, yFrom, yTo } = geo;
-  const below = ax + 14 < plot.h - 18;
+  const below = ax + 16 < plot.h - 18;
   return (
     <g className="sv-axes">
-      <g ref={bind('grid')} className="sv-grid" opacity={0}>
-        {geo.xticks.map((tick) => (
-          <line key={`gx${tick.v}`} x1={tick.at} y1={plot.top} x2={tick.at} y2={plot.bottom} />
-        ))}
-        {geo.yticks.map((tick) => (
-          <line key={`gy${tick.v}`} x1={plot.left} y1={tick.at} x2={plot.right} y2={tick.at} />
-        ))}
-      </g>
       <line ref={bind('xaxis')} className="sv-axis" x1={xFrom} y1={ax} x2={xTo} y2={ax} opacity={0} />
-      <path ref={bind('xarrow')} className="sv-arrow" d={`M${xTo + 8} ${ax}L${xTo - 1} ${ax - 3.6}L${xTo - 1} ${ax + 3.6}Z`} opacity={0} />
+      <path ref={bind('xarrow')} className="sv-arrow" d={`M${xTo + 11} ${ax}L${xTo - 1} ${ax - 4.6}L${xTo - 1} ${ax + 4.6}Z`} opacity={0} />
       <line ref={bind('yaxis')} className="sv-axis" x1={ay} y1={yFrom} x2={ay} y2={yTo} opacity={0} />
-      <path ref={bind('yarrow')} className="sv-arrow" d={`M${ay} ${yTo - 8}L${ay - 3.6} ${yTo + 1}L${ay + 3.6} ${yTo + 1}Z`} opacity={0} />
+      <path ref={bind('yarrow')} className="sv-arrow" d={`M${ay} ${yTo - 11}L${ay - 4.6} ${yTo + 1}L${ay + 4.6} ${yTo + 1}Z`} opacity={0} />
       {geo.xticks.map((tick, i) => (
         <g key={`xt${tick.v}`} ref={bind(`xt${i}`)} opacity={0}>
-          <line className="sv-tick" x1={tick.at} y1={ax - 3} x2={tick.at} y2={ax + 3} />
-          {tick.label && (
-            <text className="sv-tick-label" x={tick.at} y={below ? ax + 15 : ax - 8}>
-              {tick.label}
-            </text>
-          )}
-        </g>
-      ))}
-      {geo.yticks.map((tick, i) => (
-        <g key={`yt${tick.v}`} ref={bind(`yt${i}`)} opacity={0}>
-          <line className="sv-tick" x1={ay - 3} y1={tick.at} x2={ay + 3} y2={tick.at} />
-          <text className="sv-tick-label sv-tick-y" x={ay - 7} y={tick.at + 3.5}>
+          <line className="sv-tick" x1={tick.at} y1={ax - 4} x2={tick.at} y2={ax + 4} />
+          <text className="sv-tick-label" data-tick="" x={tick.at} y={below ? ax + 17 : ax - 9}>
             {tick.label}
           </text>
         </g>
       ))}
-      <text ref={bind('xlab')} className="sv-axis-label" x={xTo + 4} y={ax - 9} opacity={0}>
+      {geo.yticks.map((tick, i) => (
+        <g key={`yt${tick.v}`} ref={bind(`yt${i}`)} opacity={0}>
+          <line className="sv-tick" x1={ay - 4} y1={tick.at} x2={ay + 4} y2={tick.at} />
+          <text className="sv-tick-label sv-tick-y" data-tick="" x={ay - 8} y={tick.at + 3.5}>
+            {tick.label}
+          </text>
+        </g>
+      ))}
+      <text ref={bind('xlab')} className="sv-axis-label" x={xTo + 5} y={ax - 10} opacity={0}>
         x
       </text>
-      <text ref={bind('ylab')} className="sv-axis-label" x={ay + 9} y={yTo + 2} opacity={0}>
+      <text ref={bind('ylab')} className="sv-axis-label" x={ay + 10} y={yTo + 2} opacity={0}>
         y
       </text>
     </g>
@@ -363,55 +695,85 @@ function drawAxes(paint: Painter, refs: Refs, geo: AxesGeo, time: number, window
   paint.attr(refs.yarrow, 'opacity', ky > 0.02 ? 1 : 0);
   geo.xticks.forEach((tick, i) => paint.attr(refs[`xt${i}`], 'opacity', clamp01((kx - (tick.at - geo.xFrom) / lx) / 0.12)));
   geo.yticks.forEach((tick, i) => paint.attr(refs[`yt${i}`], 'opacity', clamp01((ky - (geo.yFrom - tick.at) / ly) / 0.12)));
-  paint.attr(refs.grid, 'opacity', clamp01((k - 0.45) / 0.55));
   paint.attr(refs.xlab, 'opacity', clamp01((kx - 0.82) / 0.18));
   paint.attr(refs.ylab, 'opacity', clamp01((ky - 0.82) / 0.18));
 }
 
-/** A curve drawn up to `k` of its length, with the glowing point at its head. Returns the head. */
-function drawTrace(paint: Painter, path: Element | null, tracer: Element | null, length: number, k: number): DOMPoint | null {
-  paint.draw(path, length, k);
-  const moving = k > 0.001 && k < 0.999;
-  paint.attr(tracer, 'opacity', moving ? 1 : 0);
-  if (!moving || !path) return null;
-  const head = (path as SVGPathElement).getPointAtLength(length * k);
-  paint.attr(tracer, 'transform', `translate(${num(head.x)} ${num(head.y)})`);
-  return head;
+/* ------------------------------------------------------------------------------------------------
+ * Curves drawn by a pen, dots and flashes.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** A trace as paths, one per stretch inside the picture, each drawn by its own dash. */
+function TracePaths({ trace, name, bind, stroke, className = 'sv-curve' }: { trace: Trace; name: string; bind: Bind; stroke: string; className?: string }) {
+  return (
+    <>
+      {trace.runs.map((run, i) => (
+        <path key={i} ref={bind(`${name}${i}`)} className={className} d={run.d} stroke={stroke} opacity={0} />
+      ))}
+    </>
+  );
+}
+
+/** A trace drawn up to `k` of its length. Returns the pen's head while it moves. */
+function drawTrace(paint: Painter, refs: Refs, name: string, trace: Trace, k: number): { x: number; y: number } | null {
+  const s = trace.total * k;
+  let before = 0;
+  trace.runs.forEach((run, i) => {
+    const drawn = Math.max(0, Math.min(run.length, s - before));
+    paint.draw(refs[`${name}${i}`], run.length, run.length > 0 ? drawn / run.length : 0);
+    before += run.length;
+  });
+  return k > 0.001 && k < 0.999 ? traceAt(trace, s) : null;
+}
+
+/** The glowing point at the pen's head, hidden when the pen is not moving. */
+function moveTracer(paint: Painter, tracer: Element | null, head: { x: number; y: number } | null): void {
+  paint.attr(tracer, 'opacity', head ? 1 : 0);
+  if (head) paint.attr(tracer, 'transform', `translate(${num(head.x)} ${num(head.y)})`);
 }
 
 function Tracer({ id, bind, name = 'tracer', color = CYAN }: { id: string; bind: Bind; name?: string; color?: string }) {
   return (
     <g ref={bind(name)} className="sv-tracer" opacity={0}>
-      <circle r={7.5} fill="none" stroke={color} strokeOpacity={0.35} strokeWidth={1} />
-      <circle r={3.4} fill={color} filter={`url(#${id}-glow)`} />
-      <circle r={1.4} fill="#ffffff" />
+      <circle r={7} fill="none" stroke={color} strokeOpacity={0.35} strokeWidth={1} />
+      <circle r={3.2} fill={color} filter={`url(#${id}-tip)`} />
+      <circle r={1.3} fill="#ffffff" />
     </g>
   );
 }
 
-/** A point that pops in with a ring, like a stamp: radius from the clock. */
-function drawPop(paint: Painter, dot: Element | null, ring: Element | null, time: number, at: number, radius = 4.4): void {
-  const k = progress(time, [at, at + 420]);
-  paint.attr(dot, 'r', k > 0 ? radius * backOut(k) : 0);
-  const kr = progress(time, [at, at + 950]);
-  paint.attr(ring, 'r', 4 + 15 * easeOut(kr));
-  paint.attr(ring, 'opacity', kr > 0 && kr < 1 ? 0.85 * (1 - kr) : 0);
+const RAYS = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+
+/** Manim's Flash: short strokes that leave a point once, when an answer lands on it. */
+function Flash({ bind, name, x, y, color }: { bind: Bind; name: string; x: number; y: number; color: string }) {
+  return (
+    <g transform={`translate(${num(x)} ${num(y)})`}>
+      <g ref={bind(name)} className="sv-flash" stroke={color} opacity={0}>
+        {RAYS.map(([c, s], i) => (
+          <line key={i} x1={num(c * 7)} y1={num(s * 7)} x2={num(c * 11)} y2={num(s * 11)} />
+        ))}
+      </g>
+    </g>
+  );
 }
+
+/** A point that grows from its centre, smoothly, with a flash: radius and flash from the clock. */
+function drawPop(paint: Painter, dot: Element | null | undefined, flash: Element | null | undefined, time: number, at: number, radius = 4.4): void {
+  const k = smooth(progress(time, [at, at + 360]));
+  paint.attr(dot, 'r', radius * k);
+  const kf = progress(time, [at + 90, at + 430]);
+  const on = kf > 0 && kf < 1;
+  paint.attr(flash, 'opacity', on ? 1 - kf : 0);
+  if (on) paint.attr(flash, 'transform', `scale(${num(1 + 0.9 * easeOut(kf))})`);
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Label spots.
+ * ---------------------------------------------------------------------------------------------- */
 
 type Fn = (x: number) => number;
-interface Spot {
-  x: number;
-  y: number;
-  anchor: Anchor;
-}
-interface Box {
-  left: number;
-  top: number;
-  w: number;
-  h: number;
-}
 
-/** About how wide a label is, from its TeX: the characters a reader sees, at the label's size. */
+/** About how wide a label is, from its TeX, to space the places tried along a curve. */
 function texWidth(tex: string): number {
   const visible = tex
     .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, (_, a: string, b: string) => (a.length > b.length ? a : b))
@@ -421,92 +783,65 @@ function texWidth(tex: string): number {
   return visible.length * 8 + 8;
 }
 
-const texHeight = (tex: string) => (tex.includes('\\frac') ? 30 : 18);
-
-function boxOf(spot: Spot, w: number, h: number): Box {
-  const dx = spot.anchor.includes('l') ? 0 : spot.anchor.includes('r') ? -w : -w / 2;
-  const dy = spot.anchor.startsWith('t') ? 0 : spot.anchor.startsWith('b') ? -h : -h / 2;
-  return { left: spot.x + dx, top: spot.y + dy, w, h };
-}
-
-/** Whether two boxes come closer than a few pixels: labels need air between them to read. */
-const overlaps = (a: Box, b: Box, gap = 6) =>
-  a.left < b.left + b.w + gap && b.left < a.left + a.w + gap && a.top < b.top + b.h + gap / 2 && b.top < a.top + a.h + gap / 2;
-
-/** A vertical segment on the picture, as a box labels keep clear of. */
-const column = (x: number, y1: number, y2: number): Box => ({ left: x - 3, top: Math.min(y1, y2), w: 6, h: Math.abs(y2 - y1) });
-
-/**
- * The first of `spots` where a label of this size stays on the picture, no curve passes through
- * it and no other label is in the way. The chosen box is added to `taken`.
- */
-function freeSpot(spots: Spot[], tex: string, plot: Plot, fns: Fn[], taken: Box[], points: [number, number][] = []): Spot {
-  const w = texWidth(tex);
-  const h = texHeight(tex);
-  const fits = (box: Box) => {
-    if (box.left < 4 || box.left + box.w > plot.w - 4 || box.top < 2 || box.top + box.h > plot.h - 16) return false;
-    if (taken.some((other) => overlaps(box, other))) return false;
-    if (points.some(([x, y]) => x > box.left - 4 && x < box.left + box.w + 4 && y > box.top - 4 && y < box.top + box.h + 4)) return false;
-    for (const fn of fns) {
-      for (let k = 0; k <= 10; k += 1) {
-        const y = fn(plot.ix(box.left + (box.w * k) / 10));
-        if (!Number.isFinite(y)) continue;
-        const py = plot.py(y);
-        if (py > box.top - 3 && py < box.top + box.h + 3) return false;
-      }
+/** The last point of a trace, from the right, that is inside the plot: where a curve's name goes. */
+function traceEnd(trace: Trace, plot: Plot): { x: number; y: number } | null {
+  for (let r = trace.runs.length - 1; r >= 0; r -= 1) {
+    const pts = trace.runs[r].pts;
+    for (let k = pts.length - 2; k >= 0; k -= 2) {
+      const x = pts[k];
+      const y = pts[k + 1];
+      if (y >= plot.top + 2 && y <= plot.bottom - 2 && x >= plot.left && x <= plot.right) return { x, y };
     }
-    return true;
-  };
-  const chosen = spots.find((spot) => fits(boxOf(spot, w, h))) ?? spots[0];
-  taken.push(boxOf(chosen, w, h));
-  return chosen;
+  }
+  return null;
 }
 
-/** A curve's label: next to the end of the curve, in the first free spot around it. */
-function curveLabelSpot(fn: Fn, plot: Plot, tex: string, others: Fn[], taken: Box[]): Spot {
-  const end = curveEnd(fn, plot);
-  if (!end) return freeSpot([{ x: plot.right - 4, y: plot.top + 4, anchor: 'tr' }], tex, plot, [], taken);
-  const ex = Math.min(end.px - 6, plot.right - 2);
+/** A curve's name: next to the end of the curve, above or below it, sliding back along it if needed. */
+function curveSpots(trace: Trace, plot: Plot, tex: string): Spot[] {
+  const end = traceEnd(trace, plot);
+  if (!end) return [{ x: plot.right - 4, y: plot.top + 4, anchor: 'tr' }];
+  const ex = Math.min(end.x - 6, plot.right - 2);
   const w = texWidth(tex);
   const spots: Spot[] = [];
   for (const shift of [0, w * 0.55, w * 1.1, w * 1.7]) {
-    spots.push({ x: ex - shift, y: end.py - 8, anchor: 'br' }, { x: ex - shift, y: end.py + 8, anchor: 'tr' });
+    spots.push({ x: ex - shift, y: end.y - 8, anchor: 'br' }, { x: ex - shift, y: end.y + 8, anchor: 'tr' });
   }
-  spots.push({ x: end.px + 8, y: end.py - 6, anchor: 'bl' }, { x: end.px + 8, y: end.py + 6, anchor: 'tl' });
-  return freeSpot(spots, tex, plot, [fn, ...others], taken);
+  spots.push({ x: end.x + 8, y: end.y - 6, anchor: 'bl' }, { x: end.x + 8, y: end.y + 6, anchor: 'tl' });
+  // On a narrow picture the end may have no room: then along the top, between the branches.
+  for (const f of [0.5, 0.28, 0.72, 0.12, 0.88]) spots.push({ x: plot.left + f * (plot.right - plot.left), y: plot.top + 2, anchor: 't' });
+  return spots;
 }
 
 /**
- * An answer's label on the x axis, where the curve is not: a curve that rises through the axis
- * leaves the lower right free, one that falls leaves the lower left; above the axis if those are taken.
+ * An answer on the x axis, where the curve is not: a curve that rises through the axis leaves the
+ * lower right free, one that falls leaves the lower left; above the axis if those are taken.
  */
-function axisLabelSpot(fn: Fn | null, x: number, ax: number, tex: string, plot: Plot, fns: Fn[], taken: Box[], prefer: 'below' | 'above' = 'below'): Spot {
-  const px = plot.px(x);
+function axisSpots(fn: Fn | null, x: number, px: number, ax: number, prefer: 'below' | 'above' = 'below'): Spot[] {
   const rising = fn ? fn(x + 1e-4) - fn(x - 1e-4) > 0 : true;
-  const near = rising
+  const near: Spot[] = rising
     ? [
-        { x: px + 5, y: ax + 8, anchor: 'tl' as Anchor },
-        { x: px - 5, y: ax - 8, anchor: 'br' as Anchor },
+        { x: px + 5, y: ax + 7, anchor: 'tl' },
+        { x: px - 5, y: ax - 7, anchor: 'br' },
       ]
     : [
-        { x: px - 5, y: ax + 8, anchor: 'tr' as Anchor },
-        { x: px + 5, y: ax - 8, anchor: 'bl' as Anchor },
+        { x: px - 5, y: ax + 7, anchor: 'tr' },
+        { x: px + 5, y: ax - 7, anchor: 'bl' },
       ];
   const below: Spot[] = [
-    { x: px, y: ax + 10, anchor: 't' },
-    { x: px - 5, y: ax + 8, anchor: 'tr' },
-    { x: px + 5, y: ax + 8, anchor: 'tl' },
-    { x: px, y: ax + 28, anchor: 't' },
+    { x: px, y: ax + 8, anchor: 't' },
+    { x: px - 5, y: ax + 7, anchor: 'tr' },
+    { x: px + 5, y: ax + 7, anchor: 'tl' },
   ];
   const above: Spot[] = [
-    { x: px, y: ax - 10, anchor: 'b' },
-    { x: px - 5, y: ax - 8, anchor: 'br' },
-    { x: px + 5, y: ax - 8, anchor: 'bl' },
-    { x: px, y: ax - 28, anchor: 'b' },
+    { x: px, y: ax - 8, anchor: 'b' },
+    { x: px - 5, y: ax - 7, anchor: 'br' },
+    { x: px + 5, y: ax - 7, anchor: 'bl' },
   ];
-  const spots = fn ? [...near, ...below, ...above] : prefer === 'above' ? [...above, ...below] : [...below, ...above];
-  return freeSpot(spots, tex, plot, fns, taken);
+  return fn ? [...near, ...below, ...above] : prefer === 'above' ? [...above, ...below] : [...below, ...above];
 }
+
+/** A small box around a dot, for labels to keep clear of. */
+const dotBox = (x: number, y: number, r = 6): Box => ({ left: x - r, top: y - r, w: 2 * r, h: 2 * r });
 
 /** The answers the final line states, in its order; each found value gets its place in that order. */
 function answerOrder(values: number[], finalLine: string): number[] {
@@ -533,7 +868,7 @@ type SceneArgs<K extends VisualModel['kind']> = {
   finalLine: string;
 };
 
-const PAD = { l: 30, r: 26, t: 20, b: 40 };
+const PAD = { l: 30, r: 28, t: 22, b: 40 };
 
 /* ------------------------------------------------------------------------------------------------
  * The scenes.
@@ -543,9 +878,9 @@ const PAD = { l: 30, r: 26, t: 20, b: 40 };
 function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>) {
   const id = useId().replace(/:/g, '');
   const { lang } = useI18n();
-  const read = useReadout();
+  const { read } = useReadout();
+  const format = useTickFormat();
   const [refs, bind] = useRefs();
-  const paint = useMemo(() => new Painter(), []);
   const geo = useMemo(() => {
     const plot = makePlot(size.w, size.h, model.window, PAD);
     const order = answerOrder(model.roots, finalLine);
@@ -553,48 +888,66 @@ function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>)
     // height the curve really has there, so the picture shows why it is wrong.
     const wrong = explicitAnswers(finalLine)
       .map((x, k) => ({ x, order: k, y: model.f(x) }))
-      .filter(({ x, y }) => Number.isFinite(y) && x > model.window.x0 && x < model.window.x1 && !model.roots.some((r) => Math.abs(r - x) <= Math.max(0.006, 0.002 * Math.abs(x))));
-    const axes = axesGeo(plot, [...model.roots, ...wrong.map((w) => w.x)].map((x) => plot.px(x)));
-    return { plot, axes, order, wrong, d: plotPath(model.f, plot) };
-  }, [size, model, finalLine]);
-  const length = useRef(0);
+      .filter(({ x, y }) => Number.isFinite(y) && x > model.window.x0 && x < model.window.x1 && !model.roots.some((r) => Math.abs(r - x) <= Math.max(0.006, 0.002 * Math.abs(x))))
+      .map((w) => ({ ...w, py: Math.max(plot.top, Math.min(plot.bottom, plot.py(w.y))) }));
+    const axes = axesGeo(plot, format);
+    return { plot, axes, order, wrong, curve: plotTrace(model.f, plot) };
+  }, [size, model, finalLine, format]);
+  const paint = useMemo(() => new Painter(), [geo]);
   const { plot, axes } = geo;
   const count = model.roots.length;
   const slots = useMemo(() => Math.max(count, explicitAnswers(finalLine).length), [count, finalLine]);
 
+  const obstacles = useMemo<Obstacles>(
+    () => ({
+      lines: [...tracePolylines(geo.curve), ...axes.lines, ...geo.wrong.map((w) => [plot.px(w.x), axes.ax, plot.px(w.x), w.py])],
+      boxes: [...axes.marks, ...model.roots.map((r) => dotBox(plot.px(r), axes.ax)), ...geo.wrong.flatMap((w) => [dotBox(plot.px(w.x), axes.ax), dotBox(plot.px(w.x), w.py)])],
+    }),
+    [geo, plot, axes, model.roots],
+  );
+
   const labels = useMemo<Label[]>(() => {
     const comma = lang === 'es';
-    const taken: Box[] = [...axes.numbers, ...geo.wrong.map((w) => column(plot.px(w.x), axes.ax, plot.py(w.y)))];
     const list: Label[] = [];
-    geo.wrong.forEach((w, i) => {
-      const tex = answerTex('x', w.x, comma);
-      list.push({
-        key: `w${i}`,
-        tex,
-        color: ROSE,
-        ...axisLabelSpot(null, w.x, axes.ax, tex, plot, [model.f], taken, w.y > 0 ? 'below' : 'above'),
-        at: (tl) => answerTime(tl, 'roots', w.order, slots) + 40,
-      });
-    });
     // The answers first: they get the best places.
     model.roots.forEach((r, i) => {
-      const tex = answerTex('x', r, comma);
       list.push({
         key: `r${i}`,
-        tex,
+        tex: answerTex('x', r, comma),
         color: AMBER,
-        ...axisLabelSpot(model.f, r, axes.ax, tex, plot, [model.f], taken),
+        spots: axisSpots(model.f, r, plot.px(r), axes.ax),
+        priority: true,
+        near: plot.px(r),
         at: (tl) => answerTime(tl, 'roots', geo.order[i], slots) + 40,
       });
     });
+    geo.wrong.forEach((w, i) => {
+      list.push({
+        key: `w${i}`,
+        tex: answerTex('x', w.x, comma),
+        color: ROSE,
+        spots: axisSpots(null, w.x, plot.px(w.x), axes.ax, w.y > 0 ? 'below' : 'above'),
+        priority: true,
+        near: plot.px(w.x),
+        at: (tl) => answerTime(tl, 'roots', w.order, slots) + 40,
+      });
+    });
     const fTex = `y=${plainToTex(spec.f)}`;
-    list.push({ key: 'f', tex: fTex, color: CYAN, ...curveLabelSpot(model.f, plot, fTex, [], taken), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] });
-    const zero: Spot[] = [
-      { x: plot.right - 22, y: axes.ax - 5, anchor: 'br' },
-      { x: plot.right - 22, y: axes.ax + 5, anchor: 'tr' },
-      { x: plot.left + 8, y: axes.ax - 5, anchor: 'bl' },
-    ];
-    list.push({ key: 'zero', tex: 'y=0', color: VIOLET, size: 'sm', ...freeSpot(zero, 'y=0', plot, [model.f], taken), at: (tl) => part(span(tl, 'zero'), 0.5, 1)[0] });
+    list.push({ key: 'f', tex: fTex, color: CYAN, spots: curveSpots(geo.curve, plot, fTex), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] });
+    list.push({
+      key: 'zero',
+      tex: 'y=0',
+      color: VIOLET,
+      size: 'sm',
+      optional: true,
+      spots: [
+        { x: plot.right - 22, y: axes.ax - 6, anchor: 'br' },
+        { x: plot.right - 22, y: axes.ax + 6, anchor: 'tr' },
+        { x: plot.left + 8, y: axes.ax - 6, anchor: 'bl' },
+        { x: plot.left + 8, y: axes.ax + 6, anchor: 'tl' },
+      ],
+      at: (tl) => part(span(tl, 'zero'), 0.5, 1)[0],
+    });
     return list;
   }, [geo, plot, axes, model, spec.f, lang, slots]);
 
@@ -602,9 +955,9 @@ function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>)
     video,
     (time, tl) => {
       drawAxes(paint, refs, axes, time, span(tl, 'axes'));
-      if (!length.current) length.current = (refs.curve as SVGPathElement | null)?.getTotalLength() ?? 0;
       const kc = smooth(progress(time, part(span(tl, 'curve'), 0, 0.78)));
-      const head = drawTrace(paint, refs.curve, refs.tracer, length.current, kc);
+      const head = drawTrace(paint, refs, 'curve', geo.curve, kc);
+      moveTracer(paint, refs.tracer, head);
       const zero = span(tl, 'zero');
       const kz = smooth(progress(time, part(zero, 0, 0.55)));
       paint.draw(refs.zero, plot.right - plot.left + 10, kz);
@@ -613,13 +966,13 @@ function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>)
       let landed = 0;
       model.roots.forEach((_, i) => {
         const at = answerTime(tl, 'roots', geo.order[i], slots);
-        drawPop(paint, refs[`dot${i}`], refs[`ring${i}`], time, at);
+        drawPop(paint, refs[`dot${i}`], refs[`flash${i}`], time, at);
         if (time >= at) landed += 1;
       });
       geo.wrong.forEach((w, i) => {
         const at = answerTime(tl, 'roots', w.order, slots);
-        drawPop(paint, refs[`wdot${i}`], refs[`wring${i}`], time, at);
-        paint.grow(refs[`wdrop${i}`], plot.px(w.x), axes.ax, plot.px(w.x), plot.py(w.y), smooth(progress(time, [at + 150, at + 700])));
+        drawPop(paint, refs[`wdot${i}`], refs[`wflash${i}`], time, at);
+        paint.grow(refs[`wdrop${i}`], plot.px(w.x), axes.ax, plot.px(w.x), w.py, smooth(progress(time, [at + 150, at + 700])));
         drawPop(paint, refs[`wend${i}`], null, time, at + 650, 3.2);
       });
       let readout = '';
@@ -633,7 +986,7 @@ function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>)
       }
       paint.text(refs.read, readout);
     },
-    [geo, labels],
+    [geo, labels, paint],
   );
 
   return (
@@ -641,27 +994,29 @@ function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>)
       <svg className="sv-svg" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden="true">
         <Defs id={id} plot={plot} />
         <AxesView geo={axes} bind={bind} />
-        <line ref={bind('zero')} className="sv-zero" x1={plot.left - 6} y1={axes.ax} x2={plot.right + 4} y2={axes.ax} stroke={VIOLET} opacity={0} />
-        <g clipPath={`url(#${id}-clip)`}>
-          <path ref={bind('curve')} className="sv-curve" d={geo.d} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />
+        <g filter={`url(#${id}-glow)`}>
+          <line ref={bind('zero')} className="sv-zero" x1={plot.left - 6} y1={axes.ax} x2={plot.right + 4} y2={axes.ax} stroke={VIOLET} opacity={0} />
+          <g clipPath={`url(#${id}-clip)`}>
+            <TracePaths trace={geo.curve} name="curve" bind={bind} stroke={CYAN} />
+          </g>
         </g>
         {model.roots.map((r, i) => (
           <g key={i}>
-            <circle ref={bind(`ring${i}`)} className="sv-ring" cx={plot.px(r)} cy={axes.ax} r={4} stroke={AMBER} opacity={0} />
+            <Flash bind={bind} name={`flash${i}`} x={plot.px(r)} y={axes.ax} color={AMBER} />
             <circle ref={bind(`dot${i}`)} className="sv-dot" cx={plot.px(r)} cy={axes.ax} r={0} fill={AMBER} />
           </g>
         ))}
         {geo.wrong.map((w, i) => (
           <g key={`w${i}`}>
             <line ref={bind(`wdrop${i}`)} className="sv-drop" stroke={ROSE} opacity={0} />
-            <circle ref={bind(`wring${i}`)} className="sv-ring" cx={plot.px(w.x)} cy={axes.ax} r={4} stroke={ROSE} opacity={0} />
+            <Flash bind={bind} name={`wflash${i}`} x={plot.px(w.x)} y={axes.ax} color={ROSE} />
             <circle ref={bind(`wdot${i}`)} className="sv-dot" cx={plot.px(w.x)} cy={axes.ax} r={0} fill={ROSE} />
-            <circle ref={bind(`wend${i}`)} className="sv-dot" cx={plot.px(w.x)} cy={plot.py(w.y)} r={0} fill={ROSE} />
+            <circle ref={bind(`wend${i}`)} className="sv-dot" cx={plot.px(w.x)} cy={w.py} r={0} fill={ROSE} />
           </g>
         ))}
         <Tracer id={id} bind={bind} />
       </svg>
-      <SceneLabels labels={labels} video={video} />
+      <SceneLabels labels={labels} video={video} size={size} obstacles={obstacles} />
       <Hud kind="graph" color={CYAN} bind={bind} />
     </>
   );
@@ -671,45 +1026,50 @@ function GraphScene({ model, spec, size, video, finalLine }: SceneArgs<'graph'>)
 function IntersectionScene({ model, spec, size, video, finalLine }: SceneArgs<'intersection'>) {
   const id = useId().replace(/:/g, '');
   const { lang } = useI18n();
-  const read = useReadout();
+  const { read, pair } = useReadout();
+  const format = useTickFormat();
   const [refs, bind] = useRefs();
-  const paint = useMemo(() => new Painter(), []);
   const geo = useMemo(() => {
     const plot = makePlot(size.w, size.h, model.window, PAD);
-    const axes = axesGeo(
-      plot,
-      model.points.map((p) => plot.px(p.x)),
-    );
+    const axes = axesGeo(plot, format);
     const order = answerOrder(
       model.points.map((p) => p.x),
       finalLine,
     );
-    return { plot, axes, order, df: plotPath(model.f, plot), dg: plotPath(model.g, plot) };
-  }, [size, model, finalLine]);
-  const lengths = useRef<[number, number]>([0, 0]);
+    return { plot, axes, order, f: plotTrace(model.f, plot), g: plotTrace(model.g, plot) };
+  }, [size, model, finalLine, format]);
+  const paint = useMemo(() => new Painter(), [geo]);
   const { plot, axes } = geo;
   const count = model.points.length;
   const stated = useMemo(() => explicitAnswers(finalLine).length, [finalLine]);
 
+  const obstacles = useMemo<Obstacles>(
+    () => ({
+      lines: [...tracePolylines(geo.f), ...tracePolylines(geo.g), ...axes.lines, ...model.points.map((p) => [plot.px(p.x), plot.py(p.y), plot.px(p.x), axes.ax])],
+      boxes: [...axes.marks, ...model.points.map((p) => dotBox(plot.px(p.x), plot.py(p.y)))],
+    }),
+    [geo, plot, axes, model.points],
+  );
+
   const labels = useMemo<Label[]>(() => {
     const comma = lang === 'es';
-    const taken: Box[] = [...axes.numbers, ...model.points.map((p) => column(plot.px(p.x), axes.ax, plot.py(p.y)))];
     const list: Label[] = [];
     model.points.forEach((p, i) => {
-      const tex = answerTex('x', p.x, comma);
       list.push({
         key: `p${i}`,
-        tex,
+        tex: answerTex('x', p.x, comma),
         color: AMBER,
         // On the other side of the axis from the point, at the end of its dashed drop.
-        ...axisLabelSpot(null, p.x, axes.ax, tex, plot, [model.f, model.g], taken, p.y < 0 ? 'above' : 'below'),
+        spots: axisSpots(null, p.x, plot.px(p.x), axes.ax, p.y < 0 ? 'above' : 'below'),
+        priority: true,
+        near: plot.px(p.x),
         at: (tl) => answerTime(tl, 'points', geo.order[i], Math.max(count, stated)) + 120,
       });
     });
     const fTex = `y=${plainToTex(spec.f)}`;
     const gTex = `y=${plainToTex(spec.g ?? '')}`;
-    list.push({ key: 'f', tex: fTex, color: CYAN, ...curveLabelSpot(model.f, plot, fTex, [model.g], taken), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] });
-    list.push({ key: 'g', tex: gTex, color: VIOLET, ...curveLabelSpot(model.g, plot, gTex, [model.f], taken), at: (tl) => part(span(tl, 'curve2'), 0.74, 1)[0] });
+    list.push({ key: 'f', tex: fTex, color: CYAN, spots: curveSpots(geo.f, plot, fTex), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] });
+    list.push({ key: 'g', tex: gTex, color: VIOLET, spots: curveSpots(geo.g, plot, gTex), at: (tl) => part(span(tl, 'curve2'), 0.74, 1)[0] });
     return list;
   }, [geo, plot, axes, model, spec.f, spec.g, lang, count, stated]);
 
@@ -717,17 +1077,16 @@ function IntersectionScene({ model, spec, size, video, finalLine }: SceneArgs<'i
     video,
     (time, tl) => {
       drawAxes(paint, refs, axes, time, span(tl, 'axes'));
-      if (!lengths.current[0]) {
-        lengths.current = [(refs.f as SVGPathElement | null)?.getTotalLength() ?? 0, (refs.g as SVGPathElement | null)?.getTotalLength() ?? 0];
-      }
       const kf = smooth(progress(time, part(span(tl, 'curve'), 0, 0.78)));
       const kg = smooth(progress(time, part(span(tl, 'curve2'), 0, 0.78)));
-      const headF = drawTrace(paint, refs.f, refs.tracer, lengths.current[0], kf);
-      const headG = drawTrace(paint, refs.g, refs.tracer2, lengths.current[1], kg);
+      const headF = drawTrace(paint, refs, 'f', geo.f, kf);
+      const headG = drawTrace(paint, refs, 'g', geo.g, kg);
+      moveTracer(paint, refs.tracer, headF);
+      moveTracer(paint, refs.tracer2, headG);
       let landed = 0;
       model.points.forEach((p, i) => {
         const at = answerTime(tl, 'points', geo.order[i], Math.max(count, stated));
-        drawPop(paint, refs[`dot${i}`], refs[`ring${i}`], time, at);
+        drawPop(paint, refs[`dot${i}`], refs[`flash${i}`], time, at);
         paint.grow(refs[`drop${i}`], plot.px(p.x), plot.py(p.y), plot.px(p.x), axes.ax, smooth(progress(time, [at + 80, at + 520])));
         if (time >= at) landed += 1;
       });
@@ -737,11 +1096,11 @@ function IntersectionScene({ model, spec, size, video, finalLine }: SceneArgs<'i
         const x = plot.ix(head.x);
         readout = `x = ${read(x)}   f − g = ${read(model.f(x) - model.g(x))}`;
       } else if (landed > 0) {
-        readout = model.points.map((p) => `(${read(p.x)}, ${read(p.y)})`).join('   ');
+        readout = model.points.map((p) => pair(p.x, p.y)).join('   ');
       }
       paint.text(refs.read, readout);
     },
-    [geo, labels],
+    [geo, labels, paint],
   );
 
   return (
@@ -750,20 +1109,22 @@ function IntersectionScene({ model, spec, size, video, finalLine }: SceneArgs<'i
         <Defs id={id} plot={plot} />
         <AxesView geo={axes} bind={bind} />
         <g clipPath={`url(#${id}-clip)`}>
-          <path ref={bind('f')} className="sv-curve" d={geo.df} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />
-          <path ref={bind('g')} className="sv-curve sv-curve-2" d={geo.dg} stroke={VIOLET} opacity={0} />
+          <g filter={`url(#${id}-glow)`}>
+            <TracePaths trace={geo.f} name="f" bind={bind} stroke={CYAN} />
+            <TracePaths trace={geo.g} name="g" bind={bind} stroke={VIOLET} className="sv-curve sv-curve-2" />
+          </g>
         </g>
         {model.points.map((p, i) => (
           <g key={i}>
             <line ref={bind(`drop${i}`)} className="sv-drop" x1={plot.px(p.x)} y1={plot.py(p.y)} x2={plot.px(p.x)} y2={axes.ax} stroke={AMBER} opacity={0} />
-            <circle ref={bind(`ring${i}`)} className="sv-ring" cx={plot.px(p.x)} cy={plot.py(p.y)} r={4} stroke={AMBER} opacity={0} />
+            <Flash bind={bind} name={`flash${i}`} x={plot.px(p.x)} y={plot.py(p.y)} color={AMBER} />
             <circle ref={bind(`dot${i}`)} className="sv-dot" cx={plot.px(p.x)} cy={plot.py(p.y)} r={0} fill={AMBER} />
           </g>
         ))}
         <Tracer id={id} bind={bind} />
         <Tracer id={id} bind={bind} name="tracer2" color={VIOLET} />
       </svg>
-      <SceneLabels labels={labels} video={video} />
+      <SceneLabels labels={labels} video={video} size={size} obstacles={obstacles} />
       <Hud kind="intersection" color={CYAN} bind={bind} />
     </>
   );
@@ -775,13 +1136,13 @@ const BARS = 8;
 function AreaScene({ model, spec, size, video }: SceneArgs<'area'>) {
   const id = useId().replace(/:/g, '');
   const { lang } = useI18n();
-  const read = useReadout();
+  const { read } = useReadout();
+  const format = useTickFormat();
   const [refs, bind] = useRefs();
-  const paint = useMemo(() => new Painter(), []);
   const { f, a, b } = model;
   const geo = useMemo(() => {
     const plot = makePlot(size.w, size.h, model.window, PAD);
-    const axes = axesGeo(plot, [plot.px(a), plot.px(b)]);
+    const axes = axesGeo(plot, format);
     const base = axes.ax;
     const top = (x: number) => Math.max(-plot.h, Math.min(2 * plot.h, plot.py(f(x))));
     let fill = `M${plot.px(a).toFixed(1)} ${base.toFixed(1)}`;
@@ -797,27 +1158,70 @@ function AreaScene({ model, spec, size, video }: SceneArgs<'area'>) {
       const ty = Number.isFinite(y) ? top(left + width / 2) : base;
       return { x: plot.px(left) + 0.5, w: Math.max(1, plot.px(left + width) - plot.px(left) - 1.5), y: Math.min(ty, base), h: Math.abs(ty - base) };
     });
-    // The label sits at the centre of mass of the area, kept inside the plot.
+    // The value sits at the centre of mass of the area, kept inside the plot.
     const mass = integrate(f, a, b, 200) ?? 0;
     const mx = mass !== 0 ? (integrate((x) => x * f(x), a, b, 200) ?? 0) / mass : (a + b) / 2;
     const my = mass !== 0 ? (integrate((x) => (f(x) * f(x)) / 2, a, b, 200) ?? 0) / mass : 0;
     const cx = Math.max(plot.left + 40, Math.min(plot.right - 40, plot.px(mx)));
     const cy = Math.max(plot.top + 14, Math.min(plot.bottom - 14, plot.py(my)));
-    return { plot, axes, d: plotPath(f, plot), fill, bars, cx, cy, ya: top(a), yb: top(b) };
-  }, [size, model, f, a, b]);
-  const length = useRef(0);
+    const ya = Math.max(plot.top - 6, top(a));
+    const yb = Math.max(plot.top - 6, top(b));
+    return { plot, axes, curve: plotTrace(f, plot), fill, bars, cx, cy, ya, yb };
+  }, [size, model, f, a, b, format]);
+  const paint = useMemo(() => new Painter(), [geo]);
   const { plot, axes } = geo;
+
+  const obstacles = useMemo<Obstacles>(
+    () => ({
+      lines: [...tracePolylines(geo.curve), ...axes.lines, [plot.px(a), axes.ax, plot.px(a), geo.ya], [plot.px(b), axes.ax, plot.px(b), geo.yb]],
+      boxes: axes.marks,
+    }),
+    [geo, plot, axes, a, b],
+  );
 
   const labels = useMemo<Label[]>(() => {
     const comma = lang === 'es';
     const valueTex = model.value === null ? 'A' : answerTex('A', model.value, comma);
-    const taken: Box[] = [...axes.numbers, boxOf({ x: geo.cx, y: geo.cy, anchor: 'c' }, texWidth(valueTex), texHeight(valueTex))];
     const fTex = `y=${plainToTex(spec.f)}`;
+    // The value goes inside the area: at its centre of mass, or in the middle of the band the region
+    // leaves free across the label's whole width at another x.
+    const inside: Spot[] = [{ x: geo.cx, y: geo.cy, anchor: 'c' }];
+    const half = texWidth(valueTex) / 2 + 6;
+    for (const q of [0.62, 0.72, 0.5, 0.82, 0.4, 0.3]) {
+      const px = plot.px(a + (b - a) * q);
+      let edge: number | null = null;
+      for (let k = 0; k <= 6; k += 1) {
+        const y = f(plot.ix(px - half + (2 * half * k) / 6));
+        if (!Number.isFinite(y)) continue;
+        const py = Math.max(plot.top, Math.min(plot.bottom, plot.py(y)));
+        // Above the axis the lowest point of the curve bounds the band; below it, the highest.
+        edge = edge === null ? py : py < axes.ax ? Math.max(edge, py) : Math.min(edge, py);
+      }
+      if (edge !== null) inside.push({ x: px, y: (edge + axes.ax) / 2, anchor: 'c' });
+    }
+    const bound = (x: number): Spot[] => {
+      const px = plot.px(x);
+      return [
+        { x: px, y: axes.ax + 7, anchor: 't' },
+        { x: px - 4, y: axes.ax + 6, anchor: 'tr' },
+        { x: px + 4, y: axes.ax + 6, anchor: 'tl' },
+        { x: px, y: axes.ax - 7, anchor: 'b' },
+        { x: px - 4, y: axes.ax - 6, anchor: 'br' },
+        { x: px + 4, y: axes.ax - 6, anchor: 'bl' },
+      ];
+    };
     return [
-      { key: 'v', tex: valueTex, color: AMBER, x: geo.cx, y: geo.cy, anchor: 'c', at: (tl) => answerTime(tl, 'value', 0, 1) },
-      { key: 'f', tex: fTex, color: CYAN, ...curveLabelSpot(f, plot, fTex, [], taken), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] },
-      { key: 'a', tex: exactTex(a, comma).tex, color: VIOLET, x: plot.px(a), y: axes.ax + 12, anchor: 't', size: 'sm', at: (tl) => part(span(tl, 'bounds'), 0.35, 1)[0] },
-      { key: 'b', tex: exactTex(b, comma).tex, color: VIOLET, x: plot.px(b), y: axes.ax + 12, anchor: 't', size: 'sm', at: (tl) => part(span(tl, 'bounds'), 0.55, 1)[0] },
+      {
+        key: 'v',
+        tex: valueTex,
+        color: AMBER,
+        spots: inside,
+        priority: true,
+        at: (tl) => answerTime(tl, 'value', 0, 1),
+      },
+      { key: 'a', tex: exactTex(a, comma).tex, color: VIOLET, size: 'sm', spots: bound(a), priority: true, near: plot.px(a), at: (tl) => part(span(tl, 'bounds'), 0.35, 1)[0] },
+      { key: 'b', tex: exactTex(b, comma).tex, color: VIOLET, size: 'sm', spots: bound(b), priority: true, near: plot.px(b), at: (tl) => part(span(tl, 'bounds'), 0.55, 1)[0] },
+      { key: 'f', tex: fTex, color: CYAN, spots: curveSpots(geo.curve, plot, fTex), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] },
     ];
   }, [geo, plot, axes, spec.f, f, a, b, model.value, lang]);
 
@@ -825,9 +1229,9 @@ function AreaScene({ model, spec, size, video }: SceneArgs<'area'>) {
     video,
     (time, tl) => {
       drawAxes(paint, refs, axes, time, span(tl, 'axes'));
-      if (!length.current) length.current = (refs.curve as SVGPathElement | null)?.getTotalLength() ?? 0;
       const kc = smooth(progress(time, part(span(tl, 'curve'), 0, 0.78)));
-      const head = drawTrace(paint, refs.curve, refs.tracer, length.current, kc);
+      const head = drawTrace(paint, refs, 'curve', geo.curve, kc);
+      moveTracer(paint, refs.tracer, head);
       const bounds = span(tl, 'bounds');
       paint.grow(refs.ba, plot.px(a), axes.ax, plot.px(a), geo.ya, smooth(progress(time, part(bounds, 0, 0.55))));
       paint.grow(refs.bb, plot.px(b), axes.ax, plot.px(b), geo.yb, smooth(progress(time, part(bounds, 0.25, 0.8))));
@@ -861,7 +1265,7 @@ function AreaScene({ model, spec, size, video }: SceneArgs<'area'>) {
       }
       paint.text(refs.read, readout);
     },
-    [geo, labels],
+    [geo, labels, paint],
   );
 
   return (
@@ -882,27 +1286,34 @@ function AreaScene({ model, spec, size, video }: SceneArgs<'area'>) {
             <path ref={bind('fill')} d={geo.fill} fill={CYAN} fillOpacity={0.2} opacity={0} />
             <path ref={bind('fillAnswer')} d={geo.fill} fill={AMBER} fillOpacity={0.24} opacity={0} />
           </g>
-          <path ref={bind('curve')} className="sv-curve" d={geo.d} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />
+          <g filter={`url(#${id}-glow)`}>
+            <TracePaths trace={geo.curve} name="curve" bind={bind} stroke={CYAN} />
+          </g>
         </g>
         <line ref={bind('ba')} className="sv-bound" x1={plot.px(a)} y1={axes.ax} x2={plot.px(a)} y2={geo.ya} stroke={VIOLET} opacity={0} />
         <line ref={bind('bb')} className="sv-bound" x1={plot.px(b)} y1={axes.ax} x2={plot.px(b)} y2={geo.yb} stroke={VIOLET} opacity={0} />
         <Tracer id={id} bind={bind} />
       </svg>
-      <SceneLabels labels={labels} video={video} />
+      <SceneLabels labels={labels} video={video} size={size} obstacles={obstacles} />
       <Hud kind="area" color={CYAN} bind={bind} />
     </>
   );
 }
 
-/** Secant through P and Q with its rise and run; Q slides into P and the secant becomes the tangent. */
-function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
+/**
+ * Secant through P and Q with its rise and run; Q slides into P and the secant becomes the tangent.
+ * A slope at a point ends with the tangent in amber and its slope; a derivative stated as a function
+ * (f'(x) = x) keeps the tangent and draws that function in amber, as the reference video does.
+ */
+function TangentScene({ model, spec, size, video, finalLine }: SceneArgs<'tangent'>) {
   const id = useId().replace(/:/g, '');
   const { lang } = useI18n();
-  const read = useReadout();
+  const { read } = useReadout();
+  const format = useTickFormat();
   const [refs, bind] = useRefs();
-  const paint = useMemo(() => new Painter(), []);
   const { f, a, fa, m } = model;
   const registry = useMemo<Record<string, HTMLElement>>(() => ({}), []);
+  const statement = useMemo(() => derivativeStatement(finalLine), [finalLine]);
   const geo = useMemo(() => {
     // Centred on the point, with the vertical scale close to the horizontal one, so a slope looks
     // like a slope; the curve may leave the picture far from the point, as in the textbooks.
@@ -917,7 +1328,7 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
     const yHalf = Math.max(xHalf * ratio * 0.8, Math.min(xHalf * ratio * 2.6, spread * 1.4));
     const window = { x0: a - xHalf, x1: a + xHalf, y0: fa - yHalf, y1: fa + yHalf };
     const plot = makePlot(size.w, size.h, window, PAD);
-    const axes = axesGeo(plot);
+    const axes = axesGeo(plot, format);
     // The starting gap: as wide as fits, with Q still on the screen.
     let h0 = Math.min(1.3, xHalf * 0.75);
     for (let k = 0; k < 12; k += 1) {
@@ -925,47 +1336,63 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
       if (Number.isFinite(y) && y > window.y0 && y < window.y1) break;
       h0 *= 0.8;
     }
-    return { plot, axes, window, d: plotPath(f, plot), h0 };
-  }, [size, model, f, a, fa]);
-  const length = useRef(0);
+    const line = (x: number) => fa + m * (x - a);
+    return {
+      plot,
+      axes,
+      window,
+      h0,
+      curve: plotTrace(f, plot),
+      tangent: plotTrace(line, plot),
+      deriv: statement ? plotTrace((x) => slope(f, x), plot) : null,
+    };
+  }, [size, model, f, a, fa, m, format, statement]);
+  const paint = useMemo(() => new Painter(), [geo]);
   const { plot, axes } = geo;
   const P = { x: plot.px(a), y: plot.py(fa) };
+
+  const obstacles = useMemo<Obstacles>(
+    () => ({
+      lines: [...tracePolylines(geo.curve), ...tracePolylines(geo.tangent), ...(geo.deriv ? tracePolylines(geo.deriv) : []), ...axes.lines],
+      boxes: [...axes.marks, dotBox(P.x, P.y, 7)],
+    }),
+    [geo, axes, P.x, P.y],
+  );
 
   const labels = useMemo<Label[]>(() => {
     const comma = lang === 'es';
     const line = (x: number) => fa + m * (x - a);
-    const taken: Box[] = [...geo.axes.numbers];
-    const mTex = answerTex('m', m, comma);
-    // The slope's label rides the tangent towards the right of the picture, clear of the curve and the axes.
-    const spots: Spot[] = [];
-    for (const k of [0.7, 0.5, 0.85, 0.35]) {
-      const x = a + (geo.window.x1 - a) * k;
-      const y = Math.max(geo.window.y0, Math.min(geo.window.y1, line(x)));
-      const awayFromAxis = y >= 0 ? -10 : 10;
-      spots.push(
-        { x: plot.px(x), y: plot.py(y) + awayFromAxis, anchor: awayFromAxis < 0 ? (m >= 0 ? 'br' : 'bl') : m >= 0 ? 'tl' : 'tr' },
-        { x: plot.px(x), y: plot.py(y) - awayFromAxis, anchor: awayFromAxis < 0 ? (m >= 0 ? 'tl' : 'tr') : m >= 0 ? 'br' : 'bl' },
-      );
-    }
-    const axisLine: Box = { left: plot.left, top: geo.axes.ax - 4, w: plot.right - plot.left, h: 8 };
-    const mSpot = freeSpot(spots, mTex, plot, [f], [...taken, axisLine]);
-    taken.push(boxOf(mSpot, texWidth(mTex), texHeight(mTex)));
     const fTex = `y=${plainToTex(spec.f)}`;
-    return [
-      { key: 'm', tex: mTex, color: AMBER, ...mSpot, at: (tl) => answerTime(tl, 'tangent', 0, 1) + 250 },
-      { key: 'f', tex: fTex, color: CYAN, ...curveLabelSpot(f, plot, fTex, [line], taken), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] },
-      { key: 'h', tex: 'h', color: VIOLET, x: 0, y: 0, anchor: 't', size: 'sm', at: (tl) => part(span(tl, 'secant'), 0.72, 1)[0] },
-      { key: 'dy', tex: '\\Delta y', color: VIOLET, x: 0, y: 0, anchor: 'l', size: 'sm', at: (tl) => part(span(tl, 'secant'), 0.8, 1)[0] },
-    ];
-  }, [geo, plot, spec.f, f, a, fa, m, lang]);
+    const list: Label[] = [];
+    if (geo.deriv && statement) {
+      list.push({ key: 'm', tex: statement, color: AMBER, spots: curveSpots(geo.deriv, plot, statement), priority: true, at: (tl) => answerTime(tl, 'tangent', 0, 1) + 500 });
+    } else {
+      const mTex = answerTex('m', m, comma);
+      // The slope's label rides the tangent towards the right of the picture, clear of the curve and the axes.
+      const spots: Spot[] = [];
+      for (const k of [0.7, 0.5, 0.85, 0.35]) {
+        const x = a + (geo.window.x1 - a) * k;
+        const y = Math.max(geo.window.y0, Math.min(geo.window.y1, line(x)));
+        const up = y >= 0 ? -10 : 10;
+        spots.push(
+          { x: plot.px(x), y: plot.py(y) + up, anchor: up < 0 ? (m >= 0 ? 'br' : 'bl') : m >= 0 ? 'tl' : 'tr' },
+          { x: plot.px(x), y: plot.py(y) - up, anchor: up < 0 ? (m >= 0 ? 'tl' : 'tr') : m >= 0 ? 'br' : 'bl' },
+        );
+      }
+      list.push({ key: 'm', tex: mTex, color: AMBER, spots, priority: true, at: (tl) => answerTime(tl, 'tangent', 0, 1) + 250 });
+    }
+    list.push({ key: 'f', tex: fTex, color: CYAN, spots: curveSpots(geo.curve, plot, fTex), at: (tl) => part(span(tl, 'curve'), 0.74, 1)[0] });
+    list.push({ key: 'h', tex: 'h', color: VIOLET, size: 'sm', free: true, spots: [{ x: 0, y: 0, anchor: 't' }], at: (tl) => part(span(tl, 'secant'), 0.72, 1)[0] });
+    list.push({ key: 'dy', tex: '\\Delta y', color: VIOLET, size: 'sm', free: true, spots: [{ x: 0, y: 0, anchor: 'l' }], at: (tl) => part(span(tl, 'secant'), 0.8, 1)[0] });
+    return list;
+  }, [geo, plot, spec.f, a, fa, m, lang, statement]);
 
   useFrame(
     video,
     (time, tl) => {
       drawAxes(paint, refs, axes, time, span(tl, 'axes'));
-      if (!length.current) length.current = (refs.curve as SVGPathElement | null)?.getTotalLength() ?? 0;
       const kc = smooth(progress(time, part(span(tl, 'curve'), 0, 0.78)));
-      const head = drawTrace(paint, refs.curve, refs.tracer, length.current, kc);
+      const head = drawTrace(paint, refs, 'curve', geo.curve, kc);
       const secant = span(tl, 'secant');
       const limit = span(tl, 'limit');
       const at = answerTime(tl, 'tangent', 0, 1);
@@ -981,14 +1408,17 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
       const x1 = geo.window.x1;
       const end0 = { x: plot.px(x0), y: plot.py(fa + ms * (x0 - a)) };
       const end1 = { x: plot.px(x1), y: plot.py(fa + ms * (x1 - a)) };
-      const answered = smooth(progress(time, [at, at + 650]));
+      // A slope at a point: the secant gives way to the amber tangent. A derivative as a function:
+      // the secant, now the tangent, stays, and the derivative is drawn in amber.
+      const answered = geo.deriv ? 0 : smooth(progress(time, [at, at + 650]));
       paint.attr(refs.secant, 'x1', P.x + (end0.x - P.x) * grow);
       paint.attr(refs.secant, 'y1', P.y + (end0.y - P.y) * grow);
       paint.attr(refs.secant, 'x2', P.x + (end1.x - P.x) * grow);
       paint.attr(refs.secant, 'y2', P.y + (end1.y - P.y) * grow);
       paint.attr(refs.secant, 'opacity', grow > 0 ? 1 - answered : 0);
-      // The rise and run, which shrink with h and fade when they get too small to read.
-      const legs = smooth(progress(time, part(secant, 0.55, 0.9))) * clamp01((h / geo.h0) * 3) * (1 - answered);
+      // The rise and run shrink with h; once they are too small to read they go, with their labels.
+      const gap = h / geo.h0;
+      const legs = smooth(progress(time, part(secant, 0.55, 0.9))) * clamp01((gap - 0.2) / 0.15) * (1 - answered);
       paint.attr(refs.run, 'x1', P.x);
       paint.attr(refs.run, 'y1', P.y);
       paint.attr(refs.run, 'x2', H.x);
@@ -1001,32 +1431,47 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
       paint.attr(refs.rise, 'opacity', legs);
       paint.css(registry.h, 'left', `${num((P.x + H.x) / 2)}px`);
       paint.css(registry.h, 'top', `${num(P.y + (Q.y < P.y ? 6 : -20))}px`);
-      paint.css(registry.h, 'opacity', String(legs > 0.02 ? clamp01(legs * 1.4) : 0));
+      paint.css(registry.h, 'visibility', legs > 0.05 ? 'visible' : 'hidden');
+      paint.css(registry.h, 'opacity', String(clamp01(legs * 1.4)));
       paint.css(registry.dy, 'left', `${num(H.x + 6)}px`);
       paint.css(registry.dy, 'top', `${num((H.y + Q.y) / 2)}px`);
-      paint.css(registry.dy, 'opacity', String(legs > 0.02 ? clamp01(legs * 1.4) : 0));
+      paint.css(registry.dy, 'visibility', legs > 0.05 ? 'visible' : 'hidden');
+      paint.css(registry.dy, 'opacity', String(clamp01(legs * 1.4)));
       // P and Q.
-      const kp = progress(time, [secant[0], secant[0] + 420]);
-      paint.attr(refs.p, 'r', kp > 0 ? 4 * backOut(kp) : 0);
-      paint.attr(refs.p, 'fill', answered > 0.5 ? AMBER : '#ffffff');
-      const kq = progress(time, part(secant, 0.12, 0.3));
-      paint.attr(refs.q, 'r', kq > 0 ? 3.4 * backOut(kq) * (1 - answered) : 0);
+      const kp = smooth(progress(time, [secant[0], secant[0] + 380]));
+      paint.attr(refs.p, 'r', 4 * kp);
+      paint.attr(refs.p, 'fill', !geo.deriv && progress(time, [at, at + 650]) > 0.5 ? AMBER : '#ffffff');
+      const kq = smooth(progress(time, part(secant, 0.12, 0.3)));
+      paint.attr(refs.q, 'r', 3.4 * kq * clamp01(gap / 0.12) * (1 - answered));
       paint.attr(refs.q, 'cx', Q.x);
       paint.attr(refs.q, 'cy', Q.y);
-      // The tangent, in the answer's amber, grows from P when the final line is written.
-      const kt = smooth(progress(time, [at, at + 700]));
-      const t0 = { x: plot.px(x0), y: plot.py(fa + m * (x0 - a)) };
-      const t1 = { x: plot.px(x1), y: plot.py(fa + m * (x1 - a)) };
-      paint.attr(refs.tangent, 'x1', P.x + (t0.x - P.x) * kt);
-      paint.attr(refs.tangent, 'y1', P.y + (t0.y - P.y) * kt);
-      paint.attr(refs.tangent, 'x2', P.x + (t1.x - P.x) * kt);
-      paint.attr(refs.tangent, 'y2', P.y + (t1.y - P.y) * kt);
-      paint.attr(refs.tangent, 'opacity', kt > 0 ? 1 : 0);
-      drawPop(paint, null, refs.pring, time, at);
+      let derivHead: { x: number; y: number } | null = null;
+      if (geo.deriv) {
+        // The derivative itself, traced in amber once the final line states it.
+        const kd = smooth(progress(time, [at, at + 1300]));
+        derivHead = drawTrace(paint, refs, 'deriv', geo.deriv, kd);
+        drawPop(paint, null, refs.pflash, time, at);
+      } else {
+        // The tangent, in the answer's amber, grows from P when the final line is written.
+        const kt = smooth(progress(time, [at, at + 700]));
+        const t0 = { x: plot.px(x0), y: plot.py(fa + m * (x0 - a)) };
+        const t1 = { x: plot.px(x1), y: plot.py(fa + m * (x1 - a)) };
+        paint.attr(refs.tangent, 'x1', P.x + (t0.x - P.x) * kt);
+        paint.attr(refs.tangent, 'y1', P.y + (t0.y - P.y) * kt);
+        paint.attr(refs.tangent, 'x2', P.x + (t1.x - P.x) * kt);
+        paint.attr(refs.tangent, 'y2', P.y + (t1.y - P.y) * kt);
+        paint.attr(refs.tangent, 'opacity', kt > 0 ? 1 : 0);
+        drawPop(paint, null, refs.pflash, time, at);
+      }
+      moveTracer(paint, refs.tracer, head);
+      moveTracer(paint, refs.tracer2, derivHead);
       let readout = '';
       if (head) {
         const x = plot.ix(head.x);
         readout = `x = ${read(x)}   y = ${read(f(x))}`;
+      } else if (derivHead) {
+        const x = plot.ix(derivHead.x);
+        readout = `x = ${read(x)}   f′(x) = ${read(slope(f, x))}`;
       } else if (time >= at) {
         readout = `x = ${read(a)}   m = ${read(m)}`;
       } else if (time >= secant[0]) {
@@ -1034,7 +1479,7 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
       }
       paint.text(refs.read, readout);
     },
-    [geo, labels],
+    [geo, labels, paint],
   );
 
   return (
@@ -1043,18 +1488,22 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
         <Defs id={id} plot={plot} />
         <AxesView geo={axes} bind={bind} />
         <g clipPath={`url(#${id}-clip)`}>
-          <path ref={bind('curve')} className="sv-curve" d={geo.d} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />
-          <line ref={bind('secant')} className="sv-line" stroke={VIOLET} opacity={0} />
-          <line ref={bind('tangent')} className="sv-line sv-line-answer" stroke={AMBER} opacity={0} />
+          <g filter={`url(#${id}-glow)`}>
+            <TracePaths trace={geo.curve} name="curve" bind={bind} stroke={CYAN} />
+            {geo.deriv && <TracePaths trace={geo.deriv} name="deriv" bind={bind} stroke={AMBER} className="sv-curve sv-curve-2" />}
+            <line ref={bind('secant')} className="sv-line" stroke={VIOLET} opacity={0} />
+            {!geo.deriv && <line ref={bind('tangent')} className="sv-line sv-line-answer" stroke={AMBER} opacity={0} />}
+          </g>
           <line ref={bind('run')} className="sv-leg" stroke={VIOLET} opacity={0} />
           <line ref={bind('rise')} className="sv-leg" stroke={VIOLET} opacity={0} />
         </g>
-        <circle ref={bind('pring')} className="sv-ring" cx={P.x} cy={P.y} r={4} stroke={AMBER} opacity={0} />
+        <Flash bind={bind} name="pflash" x={P.x} y={P.y} color={AMBER} />
         <circle ref={bind('q')} className="sv-dot" r={0} fill={VIOLET} />
         <circle ref={bind('p')} className="sv-dot" cx={P.x} cy={P.y} r={0} fill="#ffffff" />
         <Tracer id={id} bind={bind} />
+        <Tracer id={id} bind={bind} name="tracer2" color={AMBER} />
       </svg>
-      <SceneLabels labels={labels} video={video} registry={registry} />
+      <SceneLabels labels={labels} video={video} size={size} obstacles={obstacles} registry={registry} />
       <Hud kind="tangent" color={CYAN} bind={bind} />
     </>
   );
@@ -1064,9 +1513,8 @@ function TangentScene({ model, spec, size, video }: SceneArgs<'tangent'>) {
 function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
   const id = useId().replace(/:/g, '');
   const { lang } = useI18n();
-  const read = useReadout();
+  const { read } = useReadout();
   const [refs, bind] = useRefs();
-  const paint = useMemo(() => new Painter(), []);
   const { trig } = model;
   const theta = model.angle === null ? Math.PI / 3 : ((model.angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
   const value = (t: number) => (trig === 'sin' ? Math.sin(t) : trig === 'cos' ? Math.cos(t) : Math.tan(t));
@@ -1080,6 +1528,7 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
     const plot = makePlot(size.w, size.h, { x0: 0, x1: 1, y0: 0, y1: 1 }, { l: 0, r: 0, t: 0, b: 0 });
     return { R, cx, cy, w0, w1, wave, plot };
   }, [size]);
+  const paint = useMemo(() => new Painter(), [geo]);
   const { R, cx, cy, w0, w1 } = geo;
   const waveX = (t: number) => w0 + (t / (2 * Math.PI)) * (w1 - w0);
   const waveY = (t: number) => cy - R * Math.max(-2.2, Math.min(2.2, value(t)));
@@ -1108,43 +1557,49 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
     const comma = lang === 'es';
     const mid = theta / 2;
     const ra = R * 0.32 + 9;
+    const one = (x: number, y: number, anchor: Anchor): Spot[] => [{ x, y, anchor }];
     const list: Label[] = [
-      { key: 'one', tex: '1', color: 'rgba(244,244,245,0.55)', x: cx + R + 5, y: cy + 5, anchor: 'tl', size: 'sm', at: (tl) => part(span(tl, 'circle'), 0.85, 1)[0] },
+      { key: 'one', tex: '1', color: 'rgba(244,244,245,0.6)', size: 'sm', spots: one(cx + R + 5, cy + 5, 'tl'), at: (tl) => part(span(tl, 'circle'), 0.85, 1)[0] },
       {
         key: 'theta',
         // On a small circle the angle's value would crowd the picture; the text already says it.
         tex: R < 90 ? '\\theta' : `\\theta=${angleTex(theta, comma)}`,
         color: VIOLET,
-        x: cx + ra * Math.cos(mid) + 3,
-        y: cy - ra * Math.sin(mid),
-        anchor: Math.cos(mid) >= 0 ? 'l' : 'r',
         size: 'sm',
+        spots: one(cx + ra * Math.cos(mid) + 3, cy - ra * Math.sin(mid), Math.cos(mid) >= 0 ? 'l' : 'r'),
         at: (tl) => part(span(tl, 'angle'), 0.62, 1)[0],
       },
     ];
     const name = `\\${trig}\\theta`;
-    if (trig === 'sin') list.push({ key: 'seg', tex: name, color: CYAN, x: P.x + (Math.cos(theta) >= 0 ? 7 : -7), y: (cy + P.y) / 2, anchor: Math.cos(theta) >= 0 ? 'l' : 'r', size: 'sm', at: (tl) => part(span(tl, 'height'), 0.5, 1)[0] });
-    if (trig === 'cos') list.push({ key: 'seg', tex: name, color: CYAN, x: (cx + P.x) / 2, y: cy + (Math.sin(theta) >= 0 ? 8 : -8), anchor: Math.sin(theta) >= 0 ? 't' : 'b', size: 'sm', at: (tl) => part(span(tl, 'height'), 0.5, 1)[0] });
-    if (trig === 'tan') list.push({ key: 'seg', tex: name, color: CYAN, x: cx + R + 7, y: (cy + tanTop) / 2, anchor: 'l', size: 'sm', at: (tl) => part(span(tl, 'height'), 0.5, 1)[0] });
+    const segAt = (tl: Timeline) => part(span(tl, 'height'), 0.5, 1)[0];
+    if (trig === 'sin') list.push({ key: 'seg', tex: name, color: CYAN, size: 'sm', spots: one(P.x + (Math.cos(theta) >= 0 ? 7 : -7), (cy + P.y) / 2, Math.cos(theta) >= 0 ? 'l' : 'r'), at: segAt });
+    if (trig === 'cos') list.push({ key: 'seg', tex: name, color: CYAN, size: 'sm', spots: one((cx + P.x) / 2, cy + (Math.sin(theta) >= 0 ? 8 : -8), Math.sin(theta) >= 0 ? 't' : 'b'), at: segAt });
+    if (trig === 'tan') list.push({ key: 'seg', tex: name, color: CYAN, size: 'sm', spots: one(cx + R + 7, (cy + tanTop) / 2, 'l'), at: segAt });
     if (geo.wave) {
+      // Written inline (π/2, not a small stacked fraction), so they stay readable at this size.
       [
-        ['\\frac{\\pi}{2}', Math.PI / 2],
+        ['\\pi/2', Math.PI / 2],
         ['\\pi', Math.PI],
-        ['\\frac{3\\pi}{2}', (3 * Math.PI) / 2],
+        ['3\\pi/2', (3 * Math.PI) / 2],
         ['2\\pi', 2 * Math.PI],
       ].forEach(([tex, t], i) => {
         // Where the wave crosses the axis, the label steps to the side the wave is not on.
         const at = t as number;
         const crossing = Math.abs(value(at)) < 0.2;
         const belowRight = value(at + 0.25) < 0;
+        const x = waveX(at);
         list.push({
           key: `w${i}`,
           tex: tex as string,
-          color: 'rgba(244,244,245,0.5)',
-          x: waveX(at) + (crossing ? (belowRight ? -4 : 4) : 0),
-          y: cy + 7,
-          anchor: crossing ? (belowRight ? 'tr' : 'tl') : 't',
+          color: 'rgba(244,244,245,0.6)',
           size: 'sm',
+          // At the end of the wave the side away from it may be past the edge: then the other side.
+          spots: crossing
+            ? [
+                { x: x + (belowRight ? -4 : 4), y: cy + 7, anchor: belowRight ? 'tr' : 'tl' },
+                { x: x + (belowRight ? 4 : -4), y: cy + 7, anchor: belowRight ? 'tl' : 'tr' },
+              ]
+            : one(x, cy + 7, 't'),
           at: (tl) => part(span(tl, 'circle'), 0.6 + i * 0.08, 1)[0],
         });
       });
@@ -1153,9 +1608,9 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
       const { tex, exact } = exactTex(result, comma);
       const valueTex = exact ? tex : `\\approx ${tex}`;
       const at = (tl: Timeline) => answerTime(tl, 'value', 0, 1) + 200;
-      if (trig === 'sin') list.push({ key: 'v', tex: valueTex, color: AMBER, x: cx - 8, y: P.y, anchor: 'r', at });
-      else if (trig === 'cos') list.push({ key: 'v', tex: valueTex, color: AMBER, x: P.x, y: cy + (Math.sin(theta) >= 0 ? 26 : -26), anchor: Math.sin(theta) >= 0 ? 't' : 'b', at });
-      else list.push({ key: 'v', tex: valueTex, color: AMBER, x: cx + R + 8, y: tanTop - 4, anchor: 'bl', at });
+      if (trig === 'sin') list.push({ key: 'v', tex: valueTex, color: AMBER, spots: one(cx - 8, P.y, 'r'), at });
+      else if (trig === 'cos') list.push({ key: 'v', tex: valueTex, color: AMBER, spots: one(P.x, cy + (Math.sin(theta) >= 0 ? 26 : -26), Math.sin(theta) >= 0 ? 't' : 'b'), at });
+      else list.push({ key: 'v', tex: valueTex, color: AMBER, spots: one(cx + R + 8, tanTop - 4, 'bl'), at });
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1219,8 +1674,8 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
         paint.attr(refs.link, 'x2', waveX(ghost));
         paint.attr(refs.link, 'y2', headY);
         // The point of the wave at the angle, joined to P.
-        const kp = progress(time, [wave[1] - 300, wave[1] + 100]);
-        paint.attr(refs.wpoint, 'r', kp > 0 ? 3.4 * backOut(kp) : 0);
+        const kp = smooth(progress(time, [wave[1] - 300, wave[1] + 100]));
+        paint.attr(refs.wpoint, 'r', 3.4 * kp);
         paint.attr(refs.wpoint, 'fill', answered > 0.5 ? AMBER : CYAN);
       }
       // The answer: a dashed amber line from P to the axis where the value is read.
@@ -1229,12 +1684,12 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
       paint.attr(refs.val, 'x2', P.x + (valueEnd.x - P.x) * kv);
       paint.attr(refs.val, 'y2', P.y + (valueEnd.y - P.y) * kv);
       paint.attr(refs.wlink, 'opacity', geo.wave && trig === 'sin' ? kv * 0.8 : 0);
-      drawPop(paint, refs.vdot, refs.vring, time, at + 350, 3.6);
+      drawPop(paint, refs.vdot, refs.vflash, time, at + 350, 3.6);
       const shown = sweep < 1 ? phi : kw > 0 && kw < 1 ? kw * 2 * Math.PI : ka * theta;
       const deg = (shown * 180) / Math.PI;
       paint.text(refs.read, sweep > 0 ? `θ = ${read(shown)} rad · ${Math.round(deg)}°   ${trig} θ = ${read(value(shown))}` : '');
     },
-    [geo, labels],
+    [geo, labels, paint],
   );
 
   return (
@@ -1248,29 +1703,31 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
         <circle ref={bind('circle')} className="sv-unit" cx={0} cy={0} r={R} transform={`translate(${cx} ${cy}) scale(1 -1)`} opacity={0} />
         <path ref={bind('arc')} className="sv-arc" stroke={VIOLET} d="M0 0" opacity={0} />
         {trig === 'tan' && <line ref={bind('ext')} className="sv-drop" x1={cx} y1={cy} x2={cx + R} y2={tanTop} stroke="#ffffff" opacity={0} />}
-        {trig === 'sin' && <line ref={bind('seg')} className="sv-seg" x1={P.x} y1={cy} x2={P.x} y2={P.y} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />}
-        {trig === 'cos' && <line ref={bind('seg')} className="sv-seg" x1={cx} y1={cy} x2={P.x} y2={cy} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />}
-        {trig === 'tan' && <line ref={bind('seg')} className="sv-seg" x1={cx + R} y1={cy} x2={cx + R} y2={tanTop} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />}
+        <g filter={`url(#${id}-glow)`}>
+          {trig === 'sin' && <line ref={bind('seg')} className="sv-seg" x1={P.x} y1={cy} x2={P.x} y2={P.y} stroke={CYAN} opacity={0} />}
+          {trig === 'cos' && <line ref={bind('seg')} className="sv-seg" x1={cx} y1={cy} x2={P.x} y2={cy} stroke={CYAN} opacity={0} />}
+          {trig === 'tan' && <line ref={bind('seg')} className="sv-seg" x1={cx + R} y1={cy} x2={cx + R} y2={tanTop} stroke={CYAN} opacity={0} />}
+          {geo.wave && <path ref={bind('wave')} className="sv-curve" stroke={CYAN} d="M0 0" opacity={0} />}
+        </g>
         {geo.wave && (
           <>
-            <path ref={bind('wave')} className="sv-curve" stroke={CYAN} d="M0 0" filter={`url(#${id}-glow)`} opacity={0} />
             <line ref={bind('link')} className="sv-drop" stroke="#ffffff" opacity={0} />
             <line ref={bind('wlink')} className="sv-drop" x1={P.x} y1={P.y} x2={waveX(theta)} y2={waveY(theta)} stroke={AMBER} opacity={0} />
             <circle ref={bind('ghost')} r={2.6} fill="#ffffff" opacity={0} />
             <circle ref={bind('wpoint')} className="sv-dot" cx={waveX(theta)} cy={waveY(theta)} r={0} fill={CYAN} />
             <g ref={bind('whead')} className="sv-tracer" opacity={0}>
-              <circle r={3.2} fill={CYAN} filter={`url(#${id}-glow)`} />
+              <circle r={3.2} fill={CYAN} filter={`url(#${id}-tip)`} />
               <circle r={1.3} fill="#ffffff" />
             </g>
           </>
         )}
         <line ref={bind('val')} className="sv-drop" x1={P.x} y1={P.y} x2={valueEnd.x} y2={valueEnd.y} stroke={AMBER} opacity={0} />
-        <circle ref={bind('vring')} className="sv-ring" cx={valueEnd.x} cy={valueEnd.y} r={4} stroke={AMBER} opacity={0} />
+        <Flash bind={bind} name="vflash" x={valueEnd.x} y={valueEnd.y} color={AMBER} />
         <circle ref={bind('vdot')} className="sv-dot" cx={valueEnd.x} cy={valueEnd.y} r={0} fill={AMBER} />
         <line ref={bind('radius')} className="sv-radius" x1={cx} y1={cy} x2={cx + R} y2={cy} opacity={0} />
         <circle ref={bind('point')} className="sv-dot" r={0} fill="#ffffff" />
       </svg>
-      <SceneLabels labels={labels} video={video} />
+      <SceneLabels labels={labels} video={video} size={size} />
       <Hud kind="unit_circle" color={CYAN} bind={bind} />
     </>
   );
@@ -1280,9 +1737,9 @@ function UnitCircleScene({ model, size, video }: SceneArgs<'unit_circle'>) {
 function ParametricScene({ model, spec, size, video }: SceneArgs<'parametric'>) {
   const id = useId().replace(/:/g, '');
   const { lang } = useI18n();
-  const read = useReadout();
+  const { read, pair } = useReadout();
+  const format = useTickFormat();
   const [refs, bind] = useRefs();
-  const paint = useMemo(() => new Painter(), []);
   const geo = useMemo(() => {
     const xs = model.points.map((p) => p[0]);
     const ys = model.points.map((p) => p[1]);
@@ -1292,72 +1749,82 @@ function ParametricScene({ model, spec, size, video }: SceneArgs<'parametric'>) 
     const inner = { w: size.w - PAD.l - PAD.r, h: size.h - PAD.t - PAD.b };
     const win = equalScale({ x0: box.x0 - padX, x1: box.x1 + padX, y0: box.y0 - padY, y1: box.y1 + padY }, inner.w, inner.h);
     const plot = makePlot(size.w, size.h, win, PAD);
-    const axes = axesGeo(plot);
-    const d = model.points.map(([x, y], k) => `${k === 0 ? 'M' : 'L'}${plot.px(x).toFixed(1)} ${plot.py(y).toFixed(1)}`).join('');
-    // Lengths along the polyline, to read t and (x, y) under the tracer.
-    const cumulative = [0];
-    for (let k = 1; k < model.points.length; k += 1) {
-      const [x0, y0] = model.points[k - 1];
-      const [x1, y1] = model.points[k];
-      cumulative.push(cumulative[k - 1] + Math.hypot(plot.px(x1) - plot.px(x0), plot.py(y1) - plot.py(y0)));
-    }
-    return { plot, axes, d, cumulative };
-  }, [size, model]);
+    const axes = axesGeo(plot, format);
+    const curve = traceOf([model.points.flatMap(([x, y]) => [plot.px(x), plot.py(y)])]);
+    const bounds = { left: plot.px(box.x0), right: plot.px(box.x1), top: plot.py(box.y1), bottom: plot.py(box.y0) };
+    return { plot, axes, curve, bounds, d: curve.runs[0]?.d ?? 'M0 0' };
+  }, [size, model, format]);
+  const paint = useMemo(() => new Painter(), [geo]);
   const { plot, axes } = geo;
   const a = spec.a ?? 0;
   const b = spec.b ?? 2 * Math.PI;
   const last = model.points[model.points.length - 1];
 
+  const obstacles = useMemo<Obstacles>(
+    () => ({ lines: [...tracePolylines(geo.curve), ...axes.lines], boxes: [...axes.marks, dotBox(plot.px(last[0]), plot.py(last[1]), 7)] }),
+    [geo, axes, plot, last],
+  );
+
   const labels = useMemo<Label[]>(() => {
     const tex = `t=${angleTex(b, lang === 'es')}`;
     const ex = plot.px(last[0]);
     const ey = plot.py(last[1]);
-    // Around the end point, wherever the curve is not.
+    // Around the end point, wherever the curve is not; when the end is a crossing of the curve
+    // (a closed Lissajous figure), outside the figure with a short line back to the point.
+    const leader = { x: ex, y: ey };
+    const { left, right, top, bottom } = geo.bounds;
     const spots: Spot[] = [
       { x: ex + 9, y: ey - 6, anchor: 'bl' },
       { x: ex - 9, y: ey - 6, anchor: 'br' },
       { x: ex + 9, y: ey + 6, anchor: 'tl' },
       { x: ex - 9, y: ey + 6, anchor: 'tr' },
-      { x: ex + 16, y: ey, anchor: 'l' },
-      { x: ex - 16, y: ey, anchor: 'r' },
-      { x: ex, y: ey - 14, anchor: 'b' },
-      { x: ex, y: ey + 14, anchor: 't' },
+      { x: right + 14, y: ey, anchor: 'l', leader },
+      { x: right + 12, y: ey - 9, anchor: 'bl', leader },
+      { x: right + 12, y: ey + 9, anchor: 'tl', leader },
+      { x: left - 14, y: ey, anchor: 'r', leader },
+      { x: left - 12, y: ey - 9, anchor: 'br', leader },
+      { x: right + 12, y: top + 4, anchor: 'tl', leader },
+      { x: ex, y: top - 10, anchor: 'b', leader },
+      { x: ex, y: bottom + 10, anchor: 't', leader },
     ];
-    const step = Math.max(1, Math.floor(model.points.length / 160));
-    const points = model.points.filter((_, k) => k % step === 0).map(([x, y]) => [plot.px(x), plot.py(y)] as [number, number]);
-    return [{ key: 'end', tex, color: AMBER, ...freeSpot(spots, tex, plot, [], [...axes.numbers], points), at: (tl) => answerTime(tl, 'close', 0, 1) + 200 }];
-  }, [plot, axes, model.points, last, b, lang]);
+    return [{ key: 'end', tex, color: AMBER, spots, priority: true, at: (tl) => answerTime(tl, 'close', 0, 1) + 200 }];
+  }, [plot, geo.bounds, last, b, lang]);
 
   useFrame(
     video,
     (time, tl) => {
       drawAxes(paint, refs, axes, time, span(tl, 'axes'));
-      const total = geo.cumulative[geo.cumulative.length - 1] || 1;
+      const total = geo.curve.total || 1;
       const k1 = smooth(progress(time, span(tl, 'trace')));
       const k2 = smooth(progress(time, span(tl, 'trace2')));
       const k = k2 > 0 ? 0.62 + 0.38 * k2 : 0.62 * k1;
-      const head = drawTrace(paint, refs.curve, refs.tracer, total, k);
+      const head = drawTrace(paint, refs, 'curve', geo.curve, k);
+      moveTracer(paint, refs.tracer, head);
       const s = total * k;
       const trail = Math.min(s, total * 0.07);
       paint.attr(refs.trail, 'stroke-dasharray', `0 ${num(s - trail)} ${num(trail)} ${num(total + 2)}`);
       paint.attr(refs.trail, 'opacity', head ? 0.9 : 0);
       const at = answerTime(tl, 'close', 0, 1);
-      drawPop(paint, refs.end, refs.endRing, time, at);
+      drawPop(paint, refs.end, refs.endFlash, time, at);
       let readout = '';
       if (head) {
+        const cum = geo.curve.runs[0]?.cum;
         let lo = 0;
-        let hi = geo.cumulative.length - 1;
-        while (lo < hi) {
-          const mid = (lo + hi) >> 1;
-          if (geo.cumulative[mid] < s) lo = mid + 1;
-          else hi = mid;
+        if (cum) {
+          let hi = cum.length - 1;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (cum[mid] < s) lo = mid + 1;
+            else hi = mid;
+          }
         }
-        const t = a + ((b - a) * lo) / Math.max(1, geo.cumulative.length - 1);
-        readout = `t = ${read(t)}   (${read(model.points[lo][0])}, ${read(model.points[lo][1])})`;
+        const point = model.points[Math.min(lo, model.points.length - 1)];
+        const t = a + ((b - a) * lo) / Math.max(1, model.points.length - 1);
+        readout = `t = ${read(t)}   ${pair(point[0], point[1])}`;
       }
       paint.text(refs.read, readout);
     },
-    [geo, labels],
+    [geo, labels, paint],
   );
 
   return (
@@ -1365,13 +1832,15 @@ function ParametricScene({ model, spec, size, video }: SceneArgs<'parametric'>) 
       <svg className="sv-svg" width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden="true">
         <Defs id={id} plot={plot} />
         <AxesView geo={axes} bind={bind} />
-        <path ref={bind('curve')} className="sv-curve" d={geo.d} stroke={CYAN} filter={`url(#${id}-glow)`} opacity={0} />
+        <g filter={`url(#${id}-glow)`}>
+          <TracePaths trace={geo.curve} name="curve" bind={bind} stroke={CYAN} />
+        </g>
         <path ref={bind('trail')} className="sv-trail" d={geo.d} opacity={0} />
-        <circle ref={bind('endRing')} className="sv-ring" cx={plot.px(last[0])} cy={plot.py(last[1])} r={4} stroke={AMBER} opacity={0} />
+        <Flash bind={bind} name="endFlash" x={plot.px(last[0])} y={plot.py(last[1])} color={AMBER} />
         <circle ref={bind('end')} className="sv-dot" cx={plot.px(last[0])} cy={plot.py(last[1])} r={0} fill={AMBER} />
         <Tracer id={id} bind={bind} />
       </svg>
-      <SceneLabels labels={labels} video={video} />
+      <SceneLabels labels={labels} video={video} size={size} obstacles={obstacles} />
       <Hud kind="parametric" color={CYAN} bind={bind} />
     </>
   );

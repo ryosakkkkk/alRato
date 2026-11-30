@@ -9,7 +9,21 @@ alRato shows a full worked solution the moment an exercise is read, so the solve
 - **Grading.** `src/core/grade.ts` compares the final answer with the known one: the roots, the values of a system, a function compared at sample points (an antiderivative up to a constant), or a number. The grader is separate from the device check. The device never knows the answer; the grader does.
 - **One model at a time.** Each run fixed `model_reasoning` to a single model with high thinking (`solution_thinking: high`), on the Gemini Developer API **free tier**.
 
-## Results (November 29–30, 2026)
+## Headline: the app as shipped (November 30, 2026)
+
+The final run used the production setup with no override: `model_reasoning` from Remote Config (gemini-3.5-flash-lite first, with high thinking), the stricter device check and the escalation to `model_repair`. All 51 exercises ran with no errors.
+
+| | Result |
+|---|---|
+| Correct final answer | **50 of 50 that could be graded**. The 51st (D4, x = ±√6) was also right, but a formatting glitch hid it from the grader. That glitch is now fixed. |
+| Confirmed by the device check, with no AI | **30 of 51** (59%) |
+| False "Checked on this device" | **0** |
+| Correct answers the device flagged as wrong | **0** |
+| Time to the full solution | median **10.4 s**, p90 16.4 s, max 21 s |
+
+A second, offline re-grade of the saved solutions with the final checker gave the same picture: 50 right, 0 wrong, no false confirmation and no false alarm.
+
+## Choosing the solver (November 29–30, 2026)
 
 | Solver model (high thinking) | Correct final answer | Median time | Device check confirmed | Notes |
 |---|---|---|---|---|

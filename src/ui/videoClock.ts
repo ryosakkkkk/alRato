@@ -309,15 +309,34 @@ export const SCENE_PLANS: Record<VisualKind, Record<'intro' | 'main' | 'support'
 
 const need = (list: PhaseSpec[]) => list.reduce((sum, phase) => sum + phase.min, 0);
 
-/** Lays the phases one after another across a span of time, each in proportion to its minimum. */
+/** No motion is slowed down more than this to fill a long step: the picture holds instead. */
+export const MAX_STRETCH = 1.5;
+
+/**
+ * Lays the phases one after another from the start of a span, each in proportion to its minimum,
+ * but never slower than MAX_STRETCH times it: in a long step the motion ends early and the picture
+ * holds, so a long derivation never makes a line crawl.
+ */
 function spread(list: PhaseSpec[], [from, to]: Span, out: Record<string, Span>) {
   const total = need(list) || 1;
+  const scale = Math.min(Math.max(0, to - from) / total, MAX_STRETCH);
   let t = from;
   for (const phase of list) {
-    const length = ((to - from) * phase.min) / total;
+    const length = phase.min * scale;
     out[phase.name] = [t, t + length];
     t += length;
   }
+}
+
+/**
+ * Which middle step hosts each support phase when there are enough of them: the first phase with
+ * the first middle step and the last with the last, the rest spread between. Null when the phases
+ * must share the middle steps.
+ */
+export function supportHosts(phases: number, middle: number): number[] | null {
+  if (phases === 0 || middle < phases) return null;
+  if (phases === 1) return [0];
+  return Array.from({ length: phases }, (_, j) => Math.round((j * (middle - 1)) / (phases - 1)));
 }
 
 const unitsCount = (units: GlyphUnit[]) => units.reduce((sum, unit) => sum + unit.count, 0);
@@ -348,6 +367,11 @@ export function buildTimeline(input: ScriptInput): Timeline {
     t = before[1];
   }
 
+  // Each support phase plays during one middle step when there are enough of them (the secant while
+  // the substitution is written, the limit while it is simplified); otherwise they share the middle.
+  const hosts = plan ? supportHosts(plan.support.length, middle) : null;
+  const hostedNeed = (m: number) => (plan && hosts ? plan.support.reduce((sum, phase, j) => (hosts[j] === m ? sum + phase.min : sum), 0) : 0);
+
   const steps: StepTiming[] = [];
   const list = input.steps.length > 0 ? input.steps : [{ caption: [], formula: [] }];
   list.forEach((step, i) => {
@@ -360,7 +384,10 @@ export function buildTimeline(input: ScriptInput): Timeline {
     let sceneNeed = 0;
     if (plan && n > 1) {
       if (i === 0) sceneNeed = mainNeed + (n === 2 ? supportNeed : 0) + 200;
-      else if (i < last) sceneNeed = supportNeed / middle + 160;
+      else if (i < last) {
+        const hosted = hosts ? hostedNeed(i - 1) : supportNeed / middle;
+        sceneNeed = hosted > 0 ? hosted + 160 : 0;
+      }
     }
     const end = i === last ? writeEnd : Math.max(writeEnd + read, start + sceneNeed);
     steps.push({ start, end, caption, formula, writeEnd });
@@ -387,7 +414,15 @@ export function buildTimeline(input: ScriptInput): Timeline {
       spread(plan.support, [mid, to], phases);
     } else {
       spread(plan.main, [steps[0].start + 120, steps[1].start - 60], phases);
-      spread(plan.support, [steps[1].start + 60, steps[last].start - 60], phases);
+      if (hosts) {
+        plan.support.forEach((phase, j) => {
+          const host = steps[hosts[j] + 1];
+          const shared = plan.support.filter((_, k) => hosts[k] === hosts[j]);
+          if (shared[0] === phase) spread(shared, [host.start + 60, host.end - 60], phases);
+        });
+      } else {
+        spread(plan.support, [steps[1].start + 60, steps[last].start - 60], phases);
+      }
     }
     spread(plan.answer, [answerStart, Math.max(box[0], answerStart + answerNeed)], phases);
   }

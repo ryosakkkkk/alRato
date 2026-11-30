@@ -356,17 +356,25 @@ function HelpPanel({ capture }: { capture: Capture }) {
     if (needsConsent && consent === 'granted') askAgain.current();
   }, [needsConsent, consent]);
 
-  // A corrected text is a new exercise: it may be solved again.
+  // A corrected text is a new exercise: it may be solved again, and old messages about it no longer apply.
   useEffect(() => {
     autoSolved.current = false;
+    setNeedsConsent(false);
+    setError(null);
   }, [capture.revision]);
 
-  // As soon as an exercise has been read, solve it: once per visit, never for a note that still needs review.
+  // A text the student typed or corrected counts as reviewed, even when the photo was hard to read.
+  const readyToSolve =
+    capture.status === 'ready' ||
+    (capture.status === 'needs_review' && capture.textBy === 'student' && capture.analyzedRevision === capture.revision);
+
+  // As soon as an exercise has been read, solve it: once per visit, never while a solve is running,
+  // never for a note that still needs review.
   useEffect(() => {
-    if (!aids || !usable || !solveFirst || solution || autoSolved.current || capture.status !== 'ready' || !remote().auto_solve) return;
+    if (busy || !aids || !usable || !solveFirst || solution || autoSolved.current || !readyToSolve || !remote().auto_solve) return;
     autoSolved.current = true;
     askAgain.current();
-  }, [aids, usable, solveFirst, solution, capture.status, capture.revision]);
+  }, [busy, aids, usable, solveFirst, solution, readyToSolve, capture.revision]);
 
   if (!aids) return null;
   if (!usable) return null;
@@ -378,8 +386,10 @@ function HelpPanel({ capture }: { capture: Capture }) {
   const canAsk = solveFirst ? !solution : isLadder ? !solution && missingLevel !== null : aids.length === 0;
   // In solve-first mode the practice question comes from the solution only.
   const latest = solveFirst ? solution : aids.at(-1);
-  // Where the solve will most likely run, so the waiting text does not promise the cloud for a device-only note.
-  const deviceRoute = capture.isPrivate || consent !== 'granted' || !navigator.onLine || getPreference() === 'local';
+  // Where the solve will most likely run, so the waiting text promises neither the cloud for a device-only
+  // note nor the device when there is no device model.
+  const deviceModel = device.text === 'ready' || local.state === 'ready';
+  const deviceRoute = capture.isPrivate || (deviceModel && (consent !== 'granted' || !navigator.onLine || getPreference() === 'local'));
 
   async function ask() {
     if (busySince !== null) return;
@@ -388,7 +398,7 @@ function HelpPanel({ capture }: { capture: Capture }) {
     setError(null);
     setNeedsConsent(false);
     try {
-      await requestHelp(capture.id, nextLevel);
+      await requestHelp(capture.id, nextLevel, capture.revision);
     } catch (e) {
       // The text was corrected while the model was thinking: the new text gets its own solve, so say nothing.
       if (e instanceof AlRatoAiError && e.failure === 'stale') {
@@ -431,7 +441,7 @@ function HelpPanel({ capture }: { capture: Capture }) {
     <section className="stack-s" aria-live="polite">
       {isLadder && !solveFirst && aids.length === 0 && <p className="muted center">{t('ladder.intro')}</p>}
       {busy && solveFirst && (
-        <SolvingField label={t('solve.solving', { s: elapsed })} sublabel={t(deviceRoute ? 'solve.solvingSubDevice' : 'solve.solvingSub')} />
+        <SolvingField label={t('solve.solvingNow')} seconds={elapsed} sublabel={t(deviceRoute ? 'solve.solvingSubDevice' : 'solve.solvingSub')} />
       )}
       {shown.map((aid) => (
         <AidCard
@@ -443,6 +453,17 @@ function HelpPanel({ capture }: { capture: Capture }) {
         />
       ))}
       {solveFirst && solution && <FeedbackCard aid={solution} />}
+      {solveFirst && aids.some((aid) => aid.level < MAX_LEVEL) && (
+        // Hints asked for earlier, in "hints first" mode, stay reachable, folded away.
+        <details className="earlier-hints">
+          <summary>{t('detail.earlierHints')}</summary>
+          {aids
+            .filter((aid) => aid.level < MAX_LEVEL)
+            .map((aid) => (
+              <AidCard key={aid.id} aid={aid} capture={capture} isLadder={isLadder} showLink={false} />
+            ))}
+        </details>
+      )}
       {problem && (
         <p className="form-error" role="alert">
           {problem}{' '}

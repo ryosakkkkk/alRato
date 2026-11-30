@@ -6,7 +6,7 @@ import { splitSolution } from '../core/solution';
 import type { Capture, HelpAction, NoteKind, Receipt, StudyAid } from '../core/types';
 import { repairFeedback, verifySolution, type SolutionCheck } from '../core/verifier';
 import { remote } from '../firebase/remoteConfig';
-import { generate, generateCallsStarted, type GenerateResult } from './engine';
+import { generate, generateCallsActive, generateCallsStarted, type GenerateResult } from './engine';
 import { cloudRequestsBetween } from './network';
 import { AlRatoAiError } from './errors';
 import { helpPrompt, helpSystem, helpWordLimit, PROMPT_VERSION } from './prompts';
@@ -57,8 +57,9 @@ export function checkSolution(noteText: string, output: Pick<HelpOutput, 'body' 
 const inFlight = new Map<string, Promise<StudyAid>>();
 
 /** A double tap, or a second tab, must not pay for the same hint twice. */
-export function requestHelp(captureId: string, level: number): Promise<StudyAid> {
-  const key = `${captureId}:${level}`;
+export function requestHelp(captureId: string, level: number, revision?: number): Promise<StudyAid> {
+  // Keyed by the note's revision too: a corrected text never joins the request made for the old one.
+  const key = `${captureId}:${revision ?? ''}:${level}`;
   const running = inFlight.get(key);
   if (running) return running;
   const work = runHelp(captureId, level).finally(() => inFlight.delete(key));
@@ -119,6 +120,8 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
   // The browser's own record of the model requests made while this aid is being made (see network.ts).
   const measureFrom = performance.now();
   const callsBefore = generateCallsStarted();
+  // Another AI task already running could send its own request inside this window.
+  const othersRunning = generateCallsActive() > 0;
   let { data, receipt } = await ask();
   const attempts: Receipt[] = [receipt];
   let check = isSolution ? checkSolution(capture.text, data) : null;
@@ -155,7 +158,9 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
   const practice = keyWrong ? null : data.practice;
   const feedback = isSolution && (data.keyIdea || data.mistake) ? { keyIdea: data.keyIdea, mistake: data.mistake } : null;
   // Counted only when no other AI task ran meanwhile, so every request in the window is this aid's.
-  const measuredCloudRequests = generateCallsStarted() - callsBefore === asks ? cloudRequestsBetween(measureFrom) : undefined;
+  const counted = !othersRunning && generateCallsStarted() - callsBefore === asks ? cloudRequestsBetween(measureFrom) : undefined;
+  // A browser that hides its request list must never turn a cloud answer into "nothing left this device".
+  const measuredCloudRequests = counted === 0 && attempts.some((r) => r.source === 'in_cloud') ? undefined : counted;
 
   const aid: StudyAid = {
     id: newId(),

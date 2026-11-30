@@ -73,6 +73,54 @@ describe('answers written in other common ways', () => {
   });
 });
 
+describe('cases from the second review', () => {
+  it('reads a rejection label as rejecting the value after it, not the one before', () => {
+    expect(statedAnswers('Solución: $x = 2$ (raíz extraña: $x = -1$)')).toEqual({ kept: [2], rejected: [-1] });
+    expect(verifySolution('Resuelve $\\sqrt{x + 2} = -x$', 'Solución: $x = 2$ (raíz extraña: $x = -1$)')?.status).toBe('mismatch');
+  });
+
+  it('treats "no ... extrañas" as a negation', () => {
+    expect(verifySolution('Resuelve $x^2 - 5x + 6 = 0$', '$x = 2$ y $x = 3$ (no hay soluciones extrañas)')?.status).toBe('verified');
+  });
+
+  it('does not count the numbers inside an equation as answers', () => {
+    expect(verifySolution('Resuelve $x^3 - x = 0$', '$x^2 - 1 = 0 \\Rightarrow x = 1$ o $x = -1$')?.status).toBe('mismatch');
+  });
+
+  it('accepts one root when the exercise asks for one', () => {
+    expect(verifySolution('Find the larger root of $x^2 - 5x + 6 = 0$.', '$x = 3$')?.status).toBe('verified');
+    expect(verifySolution('Resuelve en $\\mathbb{N}$: $x^2 - x - 6 = 0$', '$x = 3$')?.status).toBe('verified');
+  });
+
+  it('gives no verdict when it is unclear which value a rejection means', () => {
+    const note = 'Resuelve $\\sqrt{x + 2} = -x$';
+    for (const line of [
+      'Solution: $x = 2$ (extraneous root $x = -1$)',
+      'Solución: $x = 2$ (se descartó $x = -1$)',
+      'Solución: $x = 2$ (se elimina $x = -1$)',
+      'Candidatas: $x = -1$ y $x = 2$, pero la primera es extraña',
+      'Candidates $x = -1$ and $x = 2$, but the first one is extraneous',
+    ]) {
+      expect(verifySolution(note, line)?.status, line).not.toBe('verified');
+    }
+  });
+
+  it('keeps both values of "neither … nor … is extraneous"', () => {
+    expect(verifySolution('Resuelve $x^2 - 5x + 6 = 0$', 'Neither $x = 2$ nor $x = 3$ is extraneous')?.status).toBe('verified');
+  });
+
+  it('knows more ways an exercise limits its answers', () => {
+    expect(verifySolution('Resuelve en $\\mathbb{R}^+$: $x^2 = 4$', '$x = 2$')?.status).toBe('verified');
+    expect(verifySolution('Resuelve $x^2 = 4$ en $(0, 5)$', '$x = 2$')?.status).toBe('verified');
+  });
+
+  it('drops a candidate that the line later rejects', () => {
+    const line = 'Los candidatos son $x = -1$ y $x = 2$; como $x = -1$ no cumple, la solución es $x = 2$';
+    expect(statedAnswers(line).kept).toEqual([2]);
+    expect(verifySolution('Resuelve $\\sqrt{x + 2} = x$', line)?.status).toBe('verified');
+  });
+});
+
 describe('false alarms found on real solutions', () => {
   it('reads a derivative at a point written with \\left( \\right)', () => {
     const check = verifySolution('Sea $f(x) = \\sin^3(3x)$. Calcula $f\'\\left(\\frac{\\pi}{9}\\right)$.', "Resultado: $f'\\left(\\frac{\\pi}{9}\\right) = \\frac{27}{8}$.");

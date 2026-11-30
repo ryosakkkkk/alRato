@@ -76,5 +76,7 @@ describe('a line break escaped twice by the model', () => {
     const { unescapeStepBreaks } = await import('../src/ai/validate');
     expect(unescapeStepBreaks('7. Calcular $x = 3$\\n8. Sustituir: $y = -3$')).toBe('7. Calcular $x = 3$\n8. Sustituir: $y = -3$');
     expect(unescapeStepBreaks('$a \\neq b$ y $\\nabla f$')).toBe('$a \\neq b$ y $\\nabla f$');
+    expect(unescapeStepBreaks('Despejar: $x^2 = 6$\\nSoluciones: $x = \\pm\\sqrt{6}$')).toBe('Despejar: $x^2 = 6$\nSoluciones: $x = \\pm\\sqrt{6}$');
+    expect(unescapeStepBreaks('$\\nu = 2$ y $\\notin A$')).toBe('$\\nu = 2$ y $\\notin A$');
   });
 });

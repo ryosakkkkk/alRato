@@ -141,9 +141,10 @@ export function validateAnalysis(raw: Record<string, unknown>): AnalysisOutput {
  */
 /**
  * A model sometimes escapes a line break twice, so "\n8. Next step" arrives as a backslash and an n.
- * Before a step number it can only be a line break (no LaTeX command is \n followed by a digit).
+ * Before a step number, or before a capital letter that starts a new sentence ("\nSoluciones:"), it can
+ * only be a line break: every LaTeX command that starts with \n (\neq, \nabla, \nu, \not...) is lowercase.
  */
-export const unescapeStepBreaks = (text: string): string => text.replace(/\\n(?=\s*\d+[.)]\s)/g, '\n');
+export const unescapeStepBreaks = (text: string): string => text.replace(/\\n(?=\s*(?:\d+[.)]\s|[A-ZÁÉÍÓÚÑ¿¡]))/g, '\n');
 
 export function validateHelp(raw: Record<string, unknown>, candidateIds: readonly string[]): HelpOutput {
   const body = unescapeStepBreaks(str(raw.help, 2400));

@@ -358,6 +358,14 @@ describe('daily quotas and backup models', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('hands the solver to Gemini Nano when every solver model runs out during the call', async () => {
+    fetchMock.mockImplementation(async () => new Response(perDayBody, { status: 429 }));
+    installNano(async () => NANO_JSON);
+    const { receipt } = await generate(request({ task: 'help', deepReasoning: true }));
+    expect(receipt).toMatchObject({ source: 'on_device', reason: 'no_cloud', bytesSent: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it('answers on the device when every cloud model is out for the day', async () => {
     const until = Date.now() + 3_600_000;
     localStorage.setItem(

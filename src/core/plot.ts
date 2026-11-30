@@ -45,7 +45,7 @@ type Token =
   | { t: 'num'; v: number }
   | { t: 'var' }
   | { t: 'const'; v: number }
-  | { t: 'fn'; v: string }
+  | { t: 'fn'; v: string; base?: number }
   | { t: 'op'; v: '+' | '-' | '*' | '/' | '^' }
   | { t: '(' }
   | { t: ')' };
@@ -53,13 +53,15 @@ type Token =
 /** Rewrites the LaTeX a note or a model uses into plain notation: \frac{a}{b} becomes ((a)/(b)). */
 export function plainMath(source: string): string {
   let s = source
-    // \log_{10} is log, \log_e is ln, any other base b is ln divided by ln b.
+    // \log_{10} is log and \log_e is ln; any other base b travels with the function as "logb<b>" (see tokenize).
     .replace(/\\log\s*_\s*\{?\s*([0-9.]+|e)\s*\}?/g, (_, base: string) =>
-      base === '10' ? '\\log ' : base === 'e' ? '\\ln ' : `(1/\\ln(${base}))\\cdot\\ln `,
+      base === '10' ? '\\log ' : base === 'e' ? '\\ln ' : `\\logb${base}#`,
     )
     .replace(/\\(?:left|right|displaystyle|limits)/g, '')
     .replace(/\\(?:quad|qquad|[,;:! ])/g, ' ')
     .replace(/\\operatorname\{([a-zA-Z]+)\}/g, '\\$1')
+    // A bare exponent on a function is one character in LaTeX: \sin^2 3x is \sin^{2} 3x, not \sin^{23}x.
+    .replace(/(\\?(?:sin|sen|cos|tan|tg|cot|sec|csc|ln|log))\s*\^\s*([0-9])/gi, '$1^{$2}')
     .replace(/\\[lr]vert|\\mid/g, '|')
     .replace(/\|([^|]+)\|/g, 'abs($1)');
   // Innermost groups first, so nested fractions, roots and exponents unwrap one level per pass.
@@ -111,6 +113,15 @@ function tokenize(s: string, variable: string): Token[] | null {
       out.push({ t: 'num', v });
       i = j;
     } else if (/[a-z]/.test(c)) {
+      // A logarithm with its base, written by plainMath as "logb<base>#".
+      const logBase = /^logb([0-9.]+)#/.exec(s.slice(i));
+      if (logBase) {
+        const base = Number(logBase[1]);
+        if (!Number.isFinite(base) || base <= 0 || base === 1) return null;
+        out.push({ t: 'fn', v: 'log', base });
+        i += logBase[0].length;
+        continue;
+      }
       const name = names.find((n) => s.startsWith(n, i));
       if (!name) return null;
       if (name === variable) out.push({ t: 'var' });
@@ -209,10 +220,13 @@ class Parser {
 
   /** Numbers, constants and the variable multiplied with no sign between them: 3x, 2πx, x^2. */
   private monomial(): Fn | null {
+    // It ends at the variable: in "\sin x \, e^{x}" the e^{x} multiplies the sine, it is not inside it.
+    let sawVariable = this.peek()?.t === 'var';
     let left = this.power();
-    while (left) {
+    while (left && !sawVariable) {
       const tok = this.peek();
       if (!tok || !(tok.t === 'num' || tok.t === 'var' || tok.t === 'const')) break;
+      sawVariable = tok.t === 'var';
       const right = this.power();
       if (!right) return null;
       const a = left;
@@ -243,7 +257,8 @@ class Parser {
       case 'var':
         return (x) => x;
       case 'fn': {
-        let f = FUNCS[tok.v];
+        const base = tok.base;
+        let f = base ? (v: number) => Math.log(v) / Math.log(base) : FUNCS[tok.v];
         // sin^2 x and \cos^{3}(2x): the power applies to the function's value. sin^{-1} is arcsin.
         let exponent: Fn | null = null;
         if (this.isOp('^')) {
@@ -258,7 +273,8 @@ class Parser {
           }
         }
         // Without brackets the argument is the whole product that follows: sin 3x is sin(3x), not sin(3)·x.
-        const arg = this.peek()?.t === '(' ? this.atom() : this.monomial();
+        // \sqrt 2 x keeps its LaTeX meaning, the square root of 2 times x.
+        const arg = this.peek()?.t === '(' ? this.atom() : tok.v === 'sqrt' ? this.power() : this.monomial();
         if (!arg) return null;
         const power = exponent;
         return power ? (x) => Math.pow(f(arg(x)), power(x)) : (x) => f(arg(x));

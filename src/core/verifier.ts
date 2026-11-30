@@ -163,8 +163,20 @@ const REJECT_AFTER =
   /extrañ|extraneous|se\s+descart|descartad|se\s+rechaz|rechazad|se\s+elimin|no\s+(?:es|son)\s+(?:una\s+)?(?:soluci|v[aá]lid|admisible|posible)|no\s+v[aá]lid|inv[aá]lid|no\s+(?:cumple|satisface|sirve|verifica|pertenece|est[aá]\s+en\s+el\s+dominio)|fuera\s+del\s+dominio|(?:is|are)\s+(?:not\s+(?:a\s+)?(?:solution|valid|allowed)|invalid|rejected|discarded)|not\s+(?:a\s+)?(?:solution|valid)|outside\s+the\s+domain|does\s*n[o']t\s+(?:satisfy|work|hold|belong)|\bfails\b/i;
 /** Verbs that reject the value right after them: "descartamos $x = -1$". */
 const REJECT_BEFORE = /(?:descartamos|rechazamos|eliminamos|excluimos|se\s+descarta|se\s+rechaza|discard(?:ing)?|reject(?:ing)?|exclud(?:e|ing)|excepto|salvo|except)\s*:?\s*$/i;
-/** "ninguna es extraña", "none is extraneous": a negated rejection rejects nothing. */
-const NEGATION = /\b(?:ningun[ao]?|ningún|none|neither|nor)\b|\bsin\b(?!\s+embargo)|no\s+hay\s+que/i;
+/** "ninguna es extraña", "no hay soluciones extrañas", "none is extraneous": a negated rejection rejects nothing. */
+const NEGATION =
+  /\b(?:ningun[ao]?|ningún|none|neither|nor|tampoco|nothing|nada)\b|\bsin\b(?!\s+embargo)|no\s+hay\s+que|\b(?:no|not|ni|never|nunca)\b(?:\s+[a-záéíóúñ]+){0,2}\s*\(?\s*$/i;
+/** "Neither $x = 2$ nor $x = 3$ is extraneous", "ni $x = 2$ ni $x = 3$ son extrañas": the values are not rejected. */
+const COORDINATED_NEGATION = /\b(?:neither|nor|ni|tampoco)\s*$/i;
+/** "la primera es extraña", "the first one is extraneous": a rejection that points at a value by its place. */
+const BY_POSITION = /\b(?:primer[ao]?|segund[ao]|otr[ao]|[uú]ltim[ao]|first|second|other|last|former|latter)\b/i;
+/** What ends the clause that follows a rejection phrase, so the phrase belongs to the value before it. */
+const PHRASE_END = /[,;.)]|\bpor\s+(?:lo\s+)?tanto\b|\bluego\b|\bentonces\b|\bas[ií]\s+que\b|\bso\b|\btherefore\b|\bthus\b|\bhence\b|\bmientras\b|\bwhile\b|\bpero\b|\bbut\b/i;
+/**
+ * A rejection that labels the value after it: "(raíz extraña: $x = -1$)", "extraneous: $x = -1$".
+ * It sits at the end of the text before that value, followed only by a colon, a dash or a bracket.
+ */
+const REJECT_LABEL = /(?:extrañ[ao]s?|extraneous|descartad[ao]s?|rechazad[ao]s?|no\s+v[aá]lid[ao]s?|inv[aá]lid[ao]s?|rejected|discarded|invalid)\s*[:\-–—(]?\s*$/i;
 /** Where the clause of one answer ends and the next begins. */
 const CLAUSE_END = /[;.]|,\s*(?:y|o|and|or)?\s*(?=$)|\bpor\s+(?:lo\s+)?tanto\b|\bluego\b|\bentonces\b|\bas[ií]\s+que\b|\bas[ií]\b|\bso\b|\btherefore\b|\bthus\b|\bhence\b|\bmientras\s+que\b|\bwhile\b/i;
 /** What separates answers or steps inside one piece of math, written before the LaTeX is simplified. */
@@ -175,6 +187,8 @@ interface StatedAnswers {
   kept: number[];
   /** Values the line names only to reject them. */
   rejected: number[];
+  /** The line rejects something, but which value it means is unclear: the device then gives no verdict. */
+  ambiguous?: boolean;
 }
 
 function clauseAfter(text: string): string {
@@ -187,9 +201,11 @@ function clauseBefore(text: string): string {
   return parts.at(-1) ?? text;
 }
 
-function rejectedBy(clause: string): boolean {
-  const m = REJECT_AFTER.exec(clause);
-  return Boolean(m) && !NEGATION.test(clause.slice(0, m!.index));
+/** The text between two values ends with a label that rejects the next value ("…(raíz extraña: "). */
+function labelsNext(gap: string): boolean {
+  const tail = clauseBefore(gap);
+  const m = REJECT_LABEL.exec(tail);
+  return Boolean(m) && !NEGATION.test(tail.slice(0, m!.index));
 }
 
 /** The values one piece of math states for x: "x = 1", "x_2 = -3", "x = \frac{-2 \pm 4}{2}", "S = \{1, -3\}", "x = 2, 3". */
@@ -236,15 +252,33 @@ export function statedAnswers(line: string): StatedAnswers {
   if (matches.length === 0) return { kept: dedupe(valuesOf(line)), rejected: [] };
   const kept: number[] = [];
   const rejected: number[] = [];
+  let ambiguous = false;
   matches.forEach((m, i) => {
     const start = m.index ?? 0;
     const end = start + m[0].length;
-    const next = i < matches.length - 1 ? (matches[i + 1].index ?? line.length) : line.length;
+    const last = i === matches.length - 1;
+    const next = last ? line.length : (matches[i + 1].index ?? line.length);
     const previous = i > 0 ? (matches[i - 1].index ?? 0) + matches[i - 1][0].length : 0;
-    const isRejected = rejectedBy(clauseAfter(line.slice(end, next))) || REJECT_BEFORE.test(clauseBefore(line.slice(previous, start)));
+    const gapAfter = line.slice(end, next);
+    const gapBefore = line.slice(previous, start);
+    // A label at the end of the gap ("…(raíz extraña: ") belongs to the next value, never to this one.
+    const after = !last && labelsNext(gapAfter) ? gapAfter.slice(0, gapAfter.length - clauseBefore(gapAfter).length) : gapAfter;
+    let isRejected = REJECT_BEFORE.test(clauseBefore(gapBefore)) || (i > 0 && labelsNext(gapBefore));
+    const clause = clauseAfter(after);
+    const phrase = REJECT_AFTER.exec(clause);
+    if (phrase && !NEGATION.test(clause.slice(0, phrase.index)) && !COORDINATED_NEGATION.test(clauseBefore(gapBefore))) {
+      // What follows the phrase up to the next value (the clause itself was cut before its end mark).
+      const rest = after.slice(phrase.index + phrase[0].length);
+      if (BY_POSITION.test(clause)) ambiguous = true;
+      // The phrase is this value's predicate only if its clause ends before the next value begins.
+      else if (last || PHRASE_END.test(rest)) isRejected = true;
+      else ambiguous = true;
+    }
     (isRejected ? rejected : kept).push(...valuesOf((m[1] ?? m[2]).trim()));
   });
-  return { kept: dedupe(kept), rejected: dedupe(rejected) };
+  // A value named once as a candidate and later rejected is not an answer.
+  const keptOnly = kept.filter((v) => !rejected.some((r) => Math.abs(r - v) <= 1e-6 * Math.max(1, Math.abs(r))));
+  return { kept: dedupe(keptOnly), rejected: dedupe(rejected), ...(ambiguous ? { ambiguous } : {}) };
 }
 
 const dedupe = (values: number[]) => [...new Set(values.map((v) => Math.round(v * 1e9) / 1e9))];
@@ -270,7 +304,7 @@ function holds(F: Fn, x: number): boolean {
 
 /** Words and signs that limit where the answer may be: then a root outside that range is not missing. */
 const DOMAIN_LIMIT =
-  /interval|interv|dominio|domain|positiv|negativ|natural|entero|integer|[<>≤≥]|\\(?:le|ge|leq|geq|lt|gt|in)(?![a-z])|\[\s*[^\]\n]*,[^\]\n]*\]/i;
+  /interval|interv|dominio|domain|positiv|negativ|natural|entero|integer|[<>≤≥≠]|\\(?:le|ge|leq|geq|lt|gt|in|neq?)(?![a-z])|\[\s*[^\]\n]*,[^\]\n]*\]|\b(?:mayor|menor|larger|largest|smaller|smallest|greater|greatest|biggest|least)\b|\buna\s+(?:soluci|ra[ií]z)|\ba\s+(?:root|solution)\b|\bone\s+(?:root|solution)\b|\\mathbb\s*\{?\s*[NZQ]|\\mathbb\s*\{?\s*R\s*\}?\s*[\^_]|\(\s*[^()\n,]*,[^()\n]*\)|\]\s*[^[\]\n]*,[^[\]\n]*\[/i;
 /** A quantity from the real world (a side, an age, a time...) cannot be negative, so its negative root is rightly dropped. */
 const REAL_WORLD =
   /\blado(?!\s+(?:izquierdo|derecho))|longitud|\blargo|\bancho|altura|\bedad|tiempo|distancia|\bradio\b|per[ií]metro|\barea\b|área|precio|costo|velocidad|\baños|\bmetros|(?<!\b(?:each|both|left|right|other|one)\s)\bside\b|length|width|height|\bage\b|\btime\b|distance|radius|perimeter|price|\bcost\b|speed|\byears|\bmeters|personas|amigos|alumnos|estudiantes|people|friends|students/i;
@@ -293,7 +327,9 @@ const isNear = (a: number, r: number) => Math.abs(a - r) <= 1.5 * Math.max(0.006
 
 function checkEquation(F: Fn, finalLine: string, note: string, fromModel = false): SolutionCheck | null {
   const { roots } = frameFunction(F);
-  const { kept: answers, rejected } = statedAnswers(finalLine);
+  const { kept: answers, rejected, ambiguous } = statedAnswers(finalLine);
+  // The line rejects a value but it is unclear which one: no verdict rather than a guess.
+  if (ambiguous) return null;
   // Every number on the line, minus the ones it rejects.
   const numbers = statedNumbers(finalLine).filter((n) => !rejected.some((r) => isNear(r, n)));
   if (answers.length > 0) {
@@ -308,8 +344,13 @@ function checkEquation(F: Fn, finalLine: string, note: string, fromModel = false
       !REAL_WORLD.test(note) &&
       equationCount(note) <= 1 &&
       proseWords(note) <= 12;
-    // A root of the note's own equation is a genuine solution: rejecting it is a mistake too.
-    const mentioned = (r: number) => answers.some((a) => isNear(a, r)) || numbers.some((n) => isNear(n, r));
+    // A root of the note's own equation is a genuine solution: rejecting it is a mistake too. Besides the
+    // answers, only bare numbers count ("$x = 2$ y $3$"), never the numbers inside an equation ("= 0").
+    const loose = mathOf(finalLine)
+      .filter((piece) => !/x/i.test(piece))
+      .flatMap((piece) => statedNumbers(`$${piece}$`))
+      .filter((n) => !rejected.some((r) => isNear(r, n)));
+    const mentioned = (r: number) => answers.some((a) => isNear(a, r)) || loose.some((n) => isNear(n, r));
     const missing = canMiss && values.every((v) => v.ok) ? roots.filter((r) => !mentioned(r)) : [];
     const status: CheckStatus = values.every((v) => v.ok) && missing.length === 0 ? 'verified' : 'mismatch';
     return missing.length > 0 ? { kind: 'equation', status, values, roots, missing } : { kind: 'equation', status, values, roots };

@@ -224,28 +224,139 @@ export function equalScale(win: Window, w: number, h: number): Window {
   return { x0: cx - (unit * w) / 2, x1: cx + (unit * w) / 2, y0: cy - (unit * h) / 2, y1: cy + (unit * h) / 2 };
 }
 
-/** y = fn(x) as an SVG path in the plot's pixels. The pen lifts at gaps and at asymptotes. */
-export function plotPath(fn: Fn, plot: Plot, from = plot.win.x0, to = plot.win.x1, samples = 320): string {
-  const span = plot.win.y1 - plot.win.y0;
+/** One unbroken stretch of a curve on the picture: its path, its points and the length up to each. */
+export interface TraceRun {
+  d: string;
+  /** x, y of every point, in pixels: [x0, y0, x1, y1, ...]. */
+  pts: Float64Array;
+  /** The length of the run up to each point. */
+  cum: Float64Array;
+  length: number;
+}
+
+/** A curve as the pen draws it: the stretches inside the picture, in order, and their total length. */
+export interface Trace {
+  runs: TraceRun[];
+  total: number;
+}
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** A polyline in pixels as a run, with its lengths measured here, so no layout is needed to draw it. */
+export function makeRun(flat: number[]): TraceRun {
+  const pts = Float64Array.from(flat, r2);
+  const count = pts.length / 2;
+  const cum = new Float64Array(count);
   let d = '';
-  let pen = false;
-  let prev: number | null = null;
+  for (let k = 0; k < count; k += 1) {
+    const x = pts[2 * k];
+    const y = pts[2 * k + 1];
+    d += `${k === 0 ? 'M' : 'L'}${x} ${y}`;
+    if (k > 0) cum[k] = cum[k - 1] + Math.hypot(x - pts[2 * k - 2], y - pts[2 * k - 1]);
+  }
+  return { d, pts, cum, length: count > 0 ? cum[count - 1] : 0 };
+}
+
+/** A trace made of whole polylines given in pixels, such as a parametric curve. */
+export function traceOf(polylines: number[][]): Trace {
+  const runs = polylines.filter((flat) => flat.length >= 4).map(makeRun);
+  return { runs, total: runs.reduce((sum, run) => sum + run.length, 0) };
+}
+
+/**
+ * y = fn(x) as the pen draws it in the plot's pixels. The pen lifts at gaps, at asymptotes, and
+ * wherever the curve leaves the picture (a few pixels past its top or bottom), so the length counts
+ * only what is seen: the tracer never travels where nothing is drawn, and keeps an even pace.
+ */
+export function plotTrace(fn: Fn, plot: Plot, from = plot.win.x0, to = plot.win.x1, samples = 360, margin = 6): Trace {
+  const lo = plot.top - margin;
+  const hi = plot.bottom + margin;
+  const span = plot.win.y1 - plot.win.y0;
+  const runs: number[][] = [];
+  let run: number[] | null = null;
+  let prev: { px: number; py: number; y: number } | null = null;
+  const close = () => {
+    if (run && run.length >= 4) runs.push(run);
+    run = null;
+  };
+  const inside = (py: number) => py >= lo && py <= hi;
+  /** Where the segment from a to b crosses the row `edge`. */
+  const cross = (ax: number, ay: number, bx: number, by: number, edge: number): [number, number] => {
+    const t = by === ay ? 0 : (edge - ay) / (by - ay);
+    return [ax + (bx - ax) * t, edge];
+  };
   for (let k = 0; k <= samples; k += 1) {
     const x = from + ((to - from) * k) / samples;
     const y = fn(x);
     if (!Number.isFinite(y)) {
-      pen = false;
+      close();
       prev = null;
       continue;
     }
-    if (prev !== null && Math.abs(y - prev) > span * 1.5) pen = false;
-    const cy = Math.max(-plot.h, Math.min(2 * plot.h, plot.py(y)));
-    d += `${pen ? 'L' : 'M'}${plot.px(x).toFixed(1)} ${cy.toFixed(1)}`;
-    pen = true;
-    prev = y;
+    if (prev && Math.abs(y - prev.y) > span * 1.5) {
+      // An asymptote: the two sides are not joined.
+      close();
+      prev = null;
+    }
+    const px = plot.px(x);
+    const py = plot.py(y);
+    if (!prev) {
+      if (inside(py)) run = [px, py];
+    } else {
+      const was = inside(prev.py);
+      const is = inside(py);
+      if (was && is) run?.push(px, py);
+      else if (was && !is) {
+        run?.push(...cross(prev.px, prev.py, px, py, py < lo ? lo : hi));
+        close();
+      } else if (!was && is) {
+        run = [...cross(prev.px, prev.py, px, py, prev.py < lo ? lo : hi), px, py];
+      } else if ((prev.py < lo && py > hi) || (prev.py > hi && py < lo)) {
+        // Steep enough to cross the whole picture between two samples.
+        const first = prev.py < lo ? lo : hi;
+        runs.push([...cross(prev.px, prev.py, px, py, first), ...cross(prev.px, prev.py, px, py, first === lo ? hi : lo)]);
+      }
+    }
+    prev = { px, py, y };
   }
-  return d;
+  close();
+  return traceOf(runs);
 }
+
+/** y = fn(x) as an SVG path in the plot's pixels, lifting the pen where the curve leaves the picture. */
+export function plotPath(fn: Fn, plot: Plot, from = plot.win.x0, to = plot.win.x1, samples = 360): string {
+  return plotTrace(fn, plot, from, to, samples)
+    .runs.map((run) => run.d)
+    .join('');
+}
+
+/** The point at length `s` along a trace, across its runs; null on an empty trace. */
+export function traceAt(trace: Trace, s: number): { x: number; y: number } | null {
+  let rest = Math.max(0, Math.min(trace.total, s));
+  for (let i = 0; i < trace.runs.length; i += 1) {
+    const run = trace.runs[i];
+    if (rest > run.length && i < trace.runs.length - 1) {
+      rest -= run.length;
+      continue;
+    }
+    const { cum, pts } = run;
+    let lo = 0;
+    let hi = cum.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] < rest) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo === 0) return { x: pts[0], y: pts[1] };
+    const seg = cum[lo] - cum[lo - 1];
+    const k = seg > 0 ? (rest - cum[lo - 1]) / seg : 0;
+    return { x: pts[2 * lo - 2] + (pts[2 * lo] - pts[2 * lo - 2]) * k, y: pts[2 * lo - 1] + (pts[2 * lo + 1] - pts[2 * lo - 1]) * k };
+  }
+  return null;
+}
+
+/** The segments of a trace as flat polylines, for labels to keep clear of. */
+export const tracePolylines = (trace: Trace): Float64Array[] => trace.runs.map((run) => run.pts);
 
 /** The last point of the curve, from the right, that is inside the plot: where its label goes. */
 export function curveEnd(fn: Fn, plot: Plot): { x: number; y: number; px: number; py: number } | null {
@@ -306,9 +417,24 @@ export function angleTex(angle: number, decimalComma = false): string {
   return exactTex(angle, decimalComma).tex;
 }
 
-/** The solver's plain notation as TeX for a label: "x^2+2x-3" is set as x^{2}+2x-3, "sqrt(x)" as √x. */
+/** A simple decimal as the fraction a textbook would write: 0.5 as ½, 1.5 as 3⁄2; others stay as they are. */
+function decimalTex(text: string): string {
+  const value = Number(text);
+  for (let q = 2; q <= 8; q += 1) {
+    const p = Math.round(value * q);
+    if (p > 0 && gcd(p, q) === 1 && Math.abs(value - p / q) < 1e-9) return `\\frac{${p}}{${q}}`;
+  }
+  return text;
+}
+
+/** The solver's plain notation as TeX for a label: "x^2+2x-3" is set as x^{2}+2x-3, "sqrt(x)" as √x, 0.5 as ½. */
 export function plainToTex(plain: string): string {
-  let s = plain.replace(/\s+/g, '').replace(/\*\*/g, '^');
+  let s = plain
+    .replace(/\s+/g, '')
+    .replace(/\*\*/g, '^')
+    // A coefficient written as a decimal reads as the fraction in the text: 0.5x^2 is ½x².
+    .replace(/(?<![\d.^])(\d+\.\d+)(?![\d.])/g, (_, number: string) => decimalTex(number))
+    .replace(/(\\frac\{\d+\}\{\d+\})\*/g, '$1');
   for (let pass = 0; pass < 6; pass += 1) {
     const next = s
       .replace(/sqrt\(([^()]*)\)/g, '\\sqrt{$1}')
@@ -318,12 +444,29 @@ export function plainToTex(plain: string): string {
     s = next;
   }
   return s
+    .replace(/\^(\d+\.\d+)/g, '^{$1}')
     .replace(/\^(\d{2,}|[a-z]\w+)/g, '^{$1}')
     .replace(/(?<![a-z\\])(arcsin|arccos|arctan|sin|cos|tan|cot|sec|csc|ln|log|exp)(?![a-z])/g, '\\$1 ')
     .replace(/(?<![a-z\\])sen(?![a-z])/g, '\\operatorname{sen} ')
     .replace(/(?<![a-z\\])tg(?![a-z])/g, '\\operatorname{tg} ')
     .replace(/(?<![a-z\\])pi(?![a-z])/g, '\\pi ')
     .replace(/\*/g, '\\cdot ');
+}
+
+/**
+ * The derivative a final line states as a function, such as "f'(x) = x" or "\frac{dy}{dx} = 2x",
+ * as its TeX; null when the line gives a number (a slope at a point) or no derivative at all.
+ */
+export function derivativeStatement(finalLine: string): string | null {
+  const pieces = [...finalLine.matchAll(/\$\$([^$]+)\$\$|\$([^$\n]+)\$/g)].map((m) => (m[1] ?? m[2]).trim());
+  for (let i = pieces.length - 1; i >= 0; i -= 1) {
+    const tex = pieces[i];
+    const m = /^(?:[fgy]\s*(?:'|\^\{?\\prime\}?)\s*(?:\(\s*x\s*\))?|\\frac\{d[a-z]?\}\{dx\}(?:\s*[a-z]|\\left\([^=]*\\right\)|\([^=]*\))?)\s*=\s*(.+)$/.exec(tex);
+    if (!m) continue;
+    const rhs = m[1].replace(/\\[a-zA-Z]+/g, ' ');
+    return /x/.test(rhs) ? tex : null;
+  }
+  return null;
 }
 
 /** Round tick values for an axis: steps of 1, 2 or 5 times a power of ten, about `count` of them. */

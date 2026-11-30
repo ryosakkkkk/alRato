@@ -760,6 +760,8 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
 .feedback-idea > .icon { color: var(--amber); background: var(--amber-soft); }
 .feedback-mistake > .icon { color: var(--rose); background: var(--rose-soft); }
 .feedback-memory { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.86rem; color: var(--ink-soft); }
+.earlier-hints { display: flex; flex-direction: column; gap: 12px; }
+.earlier-hints > summary { cursor: pointer; font-weight: 650; color: var(--ink-soft); padding: 6px 2px; }
 .feedback-row:nth-of-type(1) { animation: feedback-in 0.5s 0.1s both; }
 .feedback-row:nth-of-type(2) { animation: feedback-in 0.5s 0.25s both; }
 .feedback-row:nth-of-type(3) { animation: feedback-in 0.5s 0.4s both; }

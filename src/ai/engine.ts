@@ -371,12 +371,24 @@ async function attemptWithBackups<T>(
 }
 
 let callsStarted = 0;
+let callsActive = 0;
 /** How many AI tasks this page has started. A caller compares it before and after to know whether another task overlapped. */
 export const generateCallsStarted = (): number => callsStarted;
+/** How many AI tasks are running right now. */
+export const generateCallsActive = (): number => callsActive;
 
 /** Runs one AI task through the hybrid router and returns validated data with a receipt. */
 export async function generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
   callsStarted += 1;
+  callsActive += 1;
+  try {
+    return await generateOnce(req);
+  } finally {
+    callsActive -= 1;
+  }
+}
+
+async function generateOnce<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
   const lang = getLang();
   const device = await refreshDevice(lang);
   const chain = modelsFor(req.task, req.deepReasoning, req.repair);
@@ -418,32 +430,45 @@ export async function generate<T>(req: GenerateRequest<T>): Promise<GenerateResu
   try {
     result = await attemptWithBackups(req, mode, parts, lang, local);
   } catch (error) {
-    if (error instanceof WaitForRoute) throw error;
-    const failure = classifyError(error);
-    if (failure.failure === 'quota_daily') throw new WaitForRoute('cloud_cap_no_model');
-    if (failure.failure === 'device_failed' && mode !== InferenceMode.ONLY_ON_DEVICE && canRetryInCloud()) {
-      // The SDK does not fall back when the on-device call itself fails, so we do.
-      mode = InferenceMode.ONLY_IN_CLOUD;
-      reason = 'device_failed_fallback';
-      result = await attemptWithBackups(req, mode, parts, lang, local);
-    } else if (failure.failure === 'app_check') {
-      // App Check refused this browser. Pause the cloud here, and finish this note on the device when it can.
-      pauseCloudForAppCheck();
-      if (mode === InferenceMode.ONLY_ON_DEVICE || !deviceReady) throw failure;
-      mode = InferenceMode.ONLY_ON_DEVICE;
-      reason = 'no_cloud';
-      result = await attempt(req, mode, parts, lang, chain[0] ?? '', local).catch((e) => {
-        throw classifyError(e);
-      });
-    } else if (failure.transient && mode === InferenceMode.PREFER_IN_CLOUD && deviceReady) {
-      // Every cloud model is down or slow, and the SDK only rescues some of those errors.
+    // The solver tries every cloud model on its own (ONLY_IN_CLOUD each). When the whole chain is out for
+    // the day or misconfigured, Gemini Nano on this device still gets the exercise, as the SDK would have done.
+    const chainGone =
+      (error instanceof WaitForRoute && error.reason === 'cloud_cap_no_model') ||
+      (!(error instanceof WaitForRoute) && ['quota_daily', 'config'].includes(classifyError(error).failure));
+    if (req.deepReasoning && mode === InferenceMode.PREFER_IN_CLOUD && deviceReady && chainGone) {
       mode = InferenceMode.ONLY_ON_DEVICE;
       reason = 'no_cloud';
       result = await attempt(req, mode, parts, lang, chain[0] ?? '', local).catch((e) => {
         throw classifyError(e);
       });
     } else {
-      throw failure;
+      if (error instanceof WaitForRoute) throw error;
+      const failure = classifyError(error);
+      if (failure.failure === 'quota_daily') throw new WaitForRoute('cloud_cap_no_model');
+      if (failure.failure === 'device_failed' && mode !== InferenceMode.ONLY_ON_DEVICE && canRetryInCloud()) {
+        // The SDK does not fall back when the on-device call itself fails, so we do.
+        mode = InferenceMode.ONLY_IN_CLOUD;
+        reason = 'device_failed_fallback';
+        result = await attemptWithBackups(req, mode, parts, lang, local);
+      } else if (failure.failure === 'app_check') {
+        // App Check refused this browser. Pause the cloud here, and finish this note on the device when it can.
+        pauseCloudForAppCheck();
+        if (mode === InferenceMode.ONLY_ON_DEVICE || !deviceReady) throw failure;
+        mode = InferenceMode.ONLY_ON_DEVICE;
+        reason = 'no_cloud';
+        result = await attempt(req, mode, parts, lang, chain[0] ?? '', local).catch((e) => {
+          throw classifyError(e);
+        });
+      } else if (failure.transient && mode === InferenceMode.PREFER_IN_CLOUD && deviceReady) {
+        // Every cloud model is down or slow, and the SDK only rescues some of those errors.
+        mode = InferenceMode.ONLY_ON_DEVICE;
+        reason = 'no_cloud';
+        result = await attempt(req, mode, parts, lang, chain[0] ?? '', local).catch((e) => {
+          throw classifyError(e);
+        });
+      } else {
+        throw failure;
+      }
     }
   }
 

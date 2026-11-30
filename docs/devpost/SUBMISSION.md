@@ -119,7 +119,7 @@ We built alRato with **Claude Code**, an AI coding assistant, and we disclose th
 
 ## Accomplishments that we're proud of
 
-- A solver chosen by measurement: 49 of 50 answered exercises right, with a median of 8.3 s, and across every run the device never marked a wrong answer as "checked on this device".
+- A solver chosen by measurement, then the app tested as shipped: 50 of 50 gradable exercises right on 51 real textbook exercises, 30 of them confirmed by the device with no AI, a median of 10.4 s, and not one false "checked on this device" or false alarm.
 - A worked solution that plays like a math video and is drawn entirely on the device, from a few words of description by the model.
 - Proof a student can check: receipts from the SDK itself and a request count measured by the browser.
 - A privacy promise enforced in several independent layers and tested against the real SDK, including a behavior the documentation does not describe.

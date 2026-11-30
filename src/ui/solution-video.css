@@ -2,14 +2,14 @@
  * The solution video: a dark stage like the math videos it imitates, in solid colours only (no
  * gradients anywhere). Cyan is the curve, amber the answers, violet what supports them, green the
  * device's check, rose a mistake. Text and math share KaTeX's Computer Modern, as in LaTeX.
- * Wide containers get a 16:9 stage (derivation left, picture right); narrow ones stack the title,
- * the picture and the last lines of the derivation.
+ * Wide containers get a 16:9 stage (derivation left, from the top; picture right); narrow ones stack
+ * the title, the picture and the derivation.
  */
 .sv {
   --sv-bg: #07070c;
   --sv-bar: #0c0c13;
   --sv-ink: #f4f4f5;
-  --sv-soft: rgb(244 244 245 / 0.6);
+  --sv-soft: rgb(244 244 245 / 0.8);
   --sv-cyan: #22d3ee;
   --sv-amber: #fbbf24;
   --sv-violet: #a78bfa;
@@ -38,7 +38,7 @@
   grid-template-areas: 'title' 'scene' 'col' 'stamp';
   row-gap: 12px;
   min-height: 0;
-  padding: 20px 16px 14px;
+  padding: 20px 14px 14px;
   overflow: hidden;
   cursor: pointer;
   user-select: none;
@@ -46,34 +46,51 @@
 }
 .sv-stage.sv-noscene { grid-template-areas: 'title' 'col' 'stamp'; }
 
-.sv-corner { position: absolute; width: 10px; height: 10px; border: 0 solid rgb(255 255 255 / 0.2); pointer-events: none; }
+.sv-corner { position: absolute; width: 10px; height: 10px; border: 0 solid rgb(255 255 255 / 0.22); pointer-events: none; }
 .sv-corner-tl { top: 9px; left: 9px; border-top-width: 1px; border-left-width: 1px; }
 .sv-corner-tr { top: 9px; right: 9px; border-top-width: 1px; border-right-width: 1px; }
 .sv-corner-bl { bottom: 9px; left: 9px; border-bottom-width: 1px; border-left-width: 1px; }
 .sv-corner-br { bottom: 9px; right: 9px; border-bottom-width: 1px; border-right-width: 1px; }
 
+/* The scene's name, in the board's corner like the "what is math?" HUD. Wide boards only. */
+.sv-kind {
+  position: absolute; top: 12px; left: 17px; z-index: 1;
+  display: none; align-items: center; gap: 6px;
+  font: 600 9px/1 var(--sv-mono); letter-spacing: 0.14em; text-transform: uppercase; color: rgb(244 244 245 / 0.52);
+  pointer-events: none;
+}
+.sv-kind i { width: 5px; height: 5px; border-radius: 50%; background: var(--sv-cyan); }
+
 .sv-title {
   grid-area: title;
   min-height: 1.3em;
-  padding: 0 14px;
+  padding: 0 12px;
   text-align: center;
   font-family: var(--sv-tex);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.35;
   color: #e7e5e4;
   text-wrap: balance;
 }
+/* Math in a title never breaks; it wraps only between words, unless a formula cannot fit at all. */
+.sv-title .sv-m, .sv-glue { white-space: nowrap; }
+.sv-title.sv-wrap .sv-m, .sv-wrap .sv-glue { white-space: normal; }
 
 .sv-col { grid-area: col; position: relative; min-height: 0; max-height: 236px; overflow: hidden; }
 .sv-lines { position: relative; will-change: transform; }
-.sv-steps { list-style: none; margin: 0; padding: 4px 14px 10px 10px; display: flex; flex-direction: column; gap: 13px; }
+/* The left padding leaves room for the answer's box, drawn a few pixels outside its glyphs. */
+.sv-steps { list-style: none; margin: 0; padding: 6px 14px 10px 11px; display: flex; flex-direction: column; gap: 13px; }
 .sv-step { position: relative; display: flex; flex-direction: column; gap: 2px; }
 .sv-final .sv-eq { margin-top: 8px; }
-.sv-cap { font-family: var(--sv-tex); font-size: 10.5px; line-height: 1.45; color: var(--sv-soft); }
+.sv-cap { font-family: var(--sv-tex); font-size: 12px; line-height: 1.45; color: var(--sv-soft); }
 .sv-eq { font-family: var(--sv-tex); font-size: 13px; line-height: 1.55; color: var(--sv-ink); }
+/* A display formula that wraps keeps air between its lines, so fractions never touch. */
+.sv-eq .katex .base { margin-block: 0.14em; }
 .sv-final .sv-eq { color: var(--sv-amber); }
 .sv-final.sv-textonly .sv-cap { color: var(--sv-amber); }
-.sv-textonly .sv-cap { font-size: 12px; color: var(--sv-ink); }
+.sv-textonly .sv-cap { font-size: 12.5px; color: var(--sv-ink); }
+/* A wrong answer is written in rose: the whole line, or only the piece the device found wrong. */
+.sv-miss .sv-eq, .sv-miss.sv-textonly .sv-cap, .sv-final .sv-bad { color: var(--sv-rose); }
 .sv-n { display: inline-block; min-width: 0.9em; margin-right: 0.3em; font-family: var(--sv-tex); font-size: 1.15em; color: var(--sv-violet); }
 .sv-eq > .sv-n { font-size: 0.85em; }
 /* Words never break; a long formula may wrap after a relation or an operator, as KaTeX allows. */
@@ -83,6 +100,9 @@
 .sv .katex { text-rendering: geometricPrecision; }
 .sv-step { cursor: pointer; }
 .sv-step:hover .sv-n { text-decoration: underline; text-underline-offset: 3px; }
+
+/* At the end the whole derivation is on the board: on a phone the column grows to show it all. */
+.sv-done .sv-col { max-height: none; }
 
 /* The box around the answer, drawn like Manim's SurroundingRectangle, and its check badge. */
 .sv-box { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; opacity: 0; }
@@ -105,36 +125,44 @@
 .sv-scene-cell { grid-area: scene; position: relative; min-height: 0; aspect-ratio: 4 / 3; }
 .sv-scene { position: absolute; inset: 0; }
 .sv-svg { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
-.sv-axis { fill: none; stroke: rgb(255 255 255 / 0.36); stroke-width: 1; }
-.sv-arrow { fill: rgb(255 255 255 / 0.5); }
-.sv-grid line { stroke: rgb(255 255 255 / 0.05); stroke-width: 1; }
-.sv-tick { stroke: rgb(255 255 255 / 0.36); stroke-width: 1; }
-.sv-tick-label { fill: rgb(255 255 255 / 0.4); font: 10px var(--sv-tex); text-anchor: middle; }
+/* White axes with solid tips, as in the reference videos; no grid. */
+.sv-axis { fill: none; stroke: rgb(255 255 255 / 0.72); stroke-width: 1.2; }
+.sv-arrow { fill: rgb(255 255 255 / 0.88); }
+.sv-tick { stroke: rgb(255 255 255 / 0.6); stroke-width: 1; }
+.sv-tick-label { fill: rgb(255 255 255 / 0.5); font: 10.5px var(--sv-tex); text-anchor: middle; }
 .sv-tick-y { text-anchor: end; }
-.sv-axis-label { fill: rgb(255 255 255 / 0.6); font: italic 13px KaTeX_Math, var(--sv-tex); }
+.sv-axis-label { fill: rgb(255 255 255 / 0.72); font: italic 14px KaTeX_Math, var(--sv-tex); }
 .sv-curve { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.sv-curve-2 { stroke-width: 1.8; }
+.sv-curve-2 { stroke-width: 1.9; }
 .sv-trail { fill: none; stroke: #ffffff; stroke-width: 2.2; stroke-linecap: round; }
 .sv-zero { stroke-width: 1.6; stroke-linecap: round; }
 .sv-dot { stroke: var(--sv-bg); stroke-width: 2; }
-.sv-ring { fill: none; stroke-width: 1.2; }
+.sv-flash line { stroke-width: 1.3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .sv-drop { stroke-width: 1; stroke-dasharray: 3 4; }
 .sv-bound { stroke-width: 1.2; stroke-dasharray: 4 4; }
 .sv-bar { fill: rgb(34 211 238 / 0.1); stroke: rgb(34 211 238 / 0.5); stroke-width: 1; }
-.sv-line { stroke-width: 1.6; stroke-linecap: round; }
+.sv-line { stroke-width: 1.7; stroke-linecap: round; }
 .sv-line-answer { stroke-width: 1.9; }
 .sv-leg { stroke-width: 1.2; stroke-dasharray: 3 3; }
-.sv-unit { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 1.3; }
+.sv-unit { fill: none; stroke: rgb(255 255 255 / 0.6); stroke-width: 1.3; }
 .sv-radius { stroke: rgb(255 255 255 / 0.85); stroke-width: 1.4; stroke-linecap: round; }
 .sv-arc { fill: none; stroke-width: 1.5; }
 .sv-seg { stroke-width: 2.2; stroke-linecap: round; }
 
 /* Labels on the picture: next to what they name, in its colour, written like the text. */
 .sv-labels { position: absolute; inset: 0; pointer-events: none; }
-.sv-label { position: absolute; white-space: nowrap; font-family: var(--sv-tex); font-size: 11.5px; line-height: 1; }
-.sv-label-sm { font-size: 10px; }
+.sv-label { position: absolute; white-space: nowrap; font-family: var(--sv-tex); font-size: 12px; line-height: 1; }
+.sv-label-sm { font-size: 10.5px; }
+/* A label with no free place gets a solid patch of the board under it, faded in as it is written. */
+.sv-label-solid {
+  --sv-solid: 0;
+  background: rgb(7 7 12 / var(--sv-solid));
+  box-shadow: 0 0 0 3px rgb(7 7 12 / var(--sv-solid));
+  border-radius: 2px;
+}
+.sv-leader { position: absolute; height: 1px; transform-origin: 0 50%; opacity: 0; }
 
-/* The instrument line: the scene's name and live numbers, like the "what is math?" HUD. */
+/* The instrument line: live numbers, like the "what is math?" HUD. On the board, its name is in the corner. */
 .sv-hud {
   position: absolute; left: 2px; right: 2px; bottom: 0;
   display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0;
@@ -143,25 +171,27 @@
 }
 .sv-hud-kind { display: inline-flex; align-items: center; gap: 6px; flex: none; text-transform: uppercase; letter-spacing: 0.12em; }
 .sv-hud-kind i { width: 5px; height: 5px; border-radius: 50%; }
+.sv-stage .sv-hud { justify-content: flex-end; }
+.sv-stage .sv-hud-kind { display: none; }
 .sv-hud-read { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-variant-numeric: tabular-nums; color: rgb(244 244 245 / 0.66); }
 
-/* The controls under the stage. */
+/* The controls under the stage: one row. */
 .sv-bar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  display: flex; align-items: center; gap: 6px 10px;
   padding: 7px 12px 9px; background: var(--sv-bar); border-top: 1px solid rgb(255 255 255 / 0.06);
 }
 .sv-btn {
-  display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0 9px; border-radius: 999px;
+  flex: none; display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0 9px; border-radius: 999px;
   color: #e4e4e7; font-size: 0.8rem; font-weight: 650; white-space: nowrap;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
 }
-.sv-btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); }
+.sv-btn:hover:not([aria-disabled='true']) { background: rgb(255 255 255 / 0.08); }
 .sv-btn:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 1px; }
 .sv-play { width: 32px; padding: 0; color: #ffffff; background: var(--sv-accent); }
-.sv-play:hover:not(:disabled) { background: #7c3aed; }
+.sv-play:hover:not([aria-disabled='true']) { background: #7c3aed; }
 .sv-all { display: inline-flex; align-items: center; gap: 6px; color: var(--sv-violet); }
-.sv-all:disabled { opacity: 0.4; cursor: default; }
-.sv-track { position: relative; flex: 1 1 140px; min-width: 100px; height: 26px; margin: 0 8px; display: flex; align-items: center; }
+.sv-all[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+.sv-track { position: relative; flex: 1 1 140px; min-width: 48px; height: 26px; margin: 0 6px; display: flex; align-items: center; }
 .sv-rail, .sv-fill { position: absolute; left: 0; right: 0; height: 3px; border-radius: 3px; }
 .sv-rail { background: rgb(255 255 255 / 0.14); }
 .sv-fill { background: var(--sv-accent); transform-origin: left center; transform: scaleX(0); }
@@ -173,21 +203,24 @@
 }
 .sv-seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .sv-track:has(.sv-seek:focus-visible) { outline: 2px solid var(--sv-accent); outline-offset: 2px; border-radius: 8px; }
-.sv-time { flex: none; font: 600 0.72rem var(--sv-mono); font-variant-numeric: tabular-nums; color: rgb(244 244 245 / 0.66); }
+.sv-time { flex: none; font: 600 0.72rem var(--sv-mono); font-variant-numeric: tabular-nums; color: rgb(244 244 245 / 0.66); white-space: pre; }
 .sv-stepno { flex: none; font-size: 0.74rem; font-weight: 650; color: var(--sv-violet); white-space: nowrap; }
 
-/* Phones: the timeline gets its own row above the buttons; the scene's name gives its room to the numbers. */
+/* Phones: one row (play, timeline, time, replay, show all); the step number is on the timeline's marks. */
 @container (max-width: 519px) {
-  .sv-track { order: -1; flex: 1 1 100%; }
-  .sv-stepno { margin-right: auto; }
+  .sv-bar { gap: 6px; padding: 7px 10px 8px; }
+  .sv-track { margin: 0 4px; }
+  .sv-stepno { display: none; }
   .sv-all-text { display: none; }
   .sv-all { width: 32px; padding: 0; }
-  .sv-hud-kind { display: none; }
-  .sv-hud { justify-content: flex-end; }
   .sv-stamp .answer-check { font-size: 0.74rem; padding: 6px 12px; gap: 8px; }
 }
+@container (max-width: 340px) {
+  .sv-time-total { display: none; }
+  .sv-btn { min-width: 30px; }
+}
 
-/* Wide: a 16:9 stage, derivation on the left (42 %), picture on the right (58 %). */
+/* Wide: a 16:9 stage, derivation on the left (42 %) written from the top, picture on the right (58 %). */
 @container (min-width: 640px) {
   .sv-stage {
     aspect-ratio: 16 / 9;
@@ -195,46 +228,84 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas: 'title title' 'col scene' 'stamp stamp';
     column-gap: 2.4cqi;
-    row-gap: 1.3cqi;
+    row-gap: 1.6cqi;
     padding: 2.5cqi 2.8cqi 2cqi;
   }
-  .sv-stage.sv-noscene { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'title' 'col' 'stamp'; }
-  .sv-noscene .sv-col { justify-self: center; width: min(100%, 62cqi); }
-  .sv-title { font-size: clamp(14px, 1.85cqi, 21px); padding: 0 6cqi; }
+  .sv-kind { display: inline-flex; }
+  /* The side padding keeps a long title clear of the scene's name in the corner. */
+  .sv-title { font-size: clamp(16px, 2.7cqi, 30px); padding: 0 max(6cqi, 84px); color: #ecebe8; }
   .sv-col { max-height: none; }
+  .sv-steps { gap: 1.55cqi; padding: 0.6cqi 1cqi 1.2cqi 11px; }
   .sv-scene-cell { aspect-ratio: auto; }
-  .sv-steps { gap: 1.55cqi; }
-  .sv-cap { font-size: clamp(10px, 1.12cqi, 13px); }
+  .sv-cap { font-size: clamp(11px, 1.45cqi, 17px); }
   .sv-eq { font-size: clamp(12px, 1.5cqi, 17.5px); }
-  .sv-textonly .sv-cap { font-size: clamp(11px, 1.3cqi, 15px); }
-  .sv-label { font-size: clamp(11px, 1.2cqi, 13.5px); }
-  .sv-label-sm { font-size: clamp(9.5px, 1cqi, 11.5px); }
+  .sv-textonly .sv-cap { font-size: clamp(12px, 1.5cqi, 17.5px); }
+  .sv-label { font-size: clamp(12px, 1.35cqi, 15px); }
+  .sv-label-sm { font-size: clamp(10.5px, 1.1cqi, 12.5px); }
+  .sv-tick-label { font-size: 11px; }
+  /* In a wide board the end of a long derivation scrolls inside its column instead of resizing the board. */
+  .sv-done .sv-col { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.25) transparent; }
+
+  /* With no picture, the derivation is the picture: larger, centred under the title, and the board as tall as it needs. */
+  .sv-stage.sv-noscene {
+    aspect-ratio: auto; min-height: 28cqi;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; grid-template-areas: 'title' 'col' 'stamp';
+  }
+  .sv-noscene .sv-col { justify-self: center; width: min(100%, 72cqi); }
+  .sv-noscene .sv-steps { width: fit-content; max-width: 100%; margin-inline: auto; padding-top: 1.2cqi; }
+  .sv-noscene .sv-eq { font-size: clamp(15px, 2.5cqi, 28px); }
+  .sv-noscene .sv-cap, .sv-noscene .sv-textonly .sv-cap { font-size: clamp(12px, 1.7cqi, 19px); }
 }
 
-/* The home example: which of the built-in examples is playing. */
-.sv-dots { display: inline-flex; gap: 6px; margin-left: auto; padding-right: 2px; }
-.sv-dot-btn { width: 8px; height: 8px; border-radius: 50%; background: var(--edge-soft, rgb(13 13 20 / 0.16)); transition: width 0.25s ease, background-color 0.25s ease; }
-.sv-dot-btn.active { width: 20px; border-radius: 4px; background: #8b5cf6; }
-.sv-dot-btn:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 2px; }
+/* The home example: which of the built-in examples is playing, with targets big enough for a finger. */
+.sv-dots { display: inline-flex; margin-left: auto; margin-right: -6px; }
+.sv-dot-btn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border-radius: 12px; color: inherit; background: none; transition: width 0.25s ease; }
+.sv-dot-btn::before { content: ''; width: 8px; height: 8px; border-radius: 4px; background: currentColor; opacity: 0.45; transition: width 0.25s ease, opacity 0.25s ease; }
+.sv-dot-btn.active { width: 32px; }
+.sv-dot-btn.active::before { width: 20px; opacity: 1; background: #8b5cf6; }
+.sv-dot-btn:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 0; }
+
+/* The home examples share one place: the next one waits underneath, the finished one fades out on top. */
+.sv-demo-stack { display: grid; }
+.sv-demo-slot { grid-area: 1 / 1; min-width: 0; display: flex; flex-direction: column; }
+.sv-demo-slot > .sv { flex: 1; display: flex; flex-direction: column; }
+.sv-demo-slot .sv-stage { flex: 1; align-content: start; }
+.sv-demo-slot.is-off { visibility: hidden; }
+/* On a phone every example gets the same column, so the card never changes height between them. */
+.sv-demo .sv-col { min-height: 236px; }
+@container (min-width: 640px) { .sv-demo .sv-col { min-height: 0; } }
+.sv-demo-slot.is-out { z-index: 1; opacity: 0; pointer-events: none; transition: opacity 0.42s cubic-bezier(0.45, 0, 0.55, 1); }
+@media (prefers-reduced-motion: reduce) { .sv-demo-slot.is-out { transition: none; } }
 
 /* While the cloud solves: a board painted in math characters (SolvingField). */
+.sv-field-wrap { container-type: inline-size; }
 .sv-field {
-  position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 190px; max-height: 360px;
+  position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 220px; max-height: 380px;
   border-radius: 20px; overflow: hidden; background: #07070c;
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 24px 48px -30px rgb(0 0 0 / 0.7);
 }
 .sv-field canvas { position: absolute; left: 0; top: 0; display: block; }
+/* The caption sits low on the board, like the chat bubble in the reference, and never covers the middle. */
 .sv-field-chip {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  display: flex; align-items: center; gap: 11px; max-width: calc(100% - 32px); padding: 11px 18px 11px 15px;
-  border-radius: 999px; color: #f4f4f5; background: #07070c; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+  position: absolute; left: 0; right: 0; bottom: 16px; margin-inline: auto;
+  display: flex; align-items: center; gap: 11px; width: fit-content; max-width: calc(100% - 32px); padding: 10px 16px 10px 14px;
+  border-radius: 16px; color: #f4f4f5; background: #07070c; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
 }
-.sv-field-text { display: flex; flex-direction: column; min-width: 0; }
-.sv-field-text strong { font-size: 0.95rem; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sv-field-text small { font-size: 0.78rem; color: rgb(244 244 245 / 0.62); }
+.sv-field-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sv-field-text strong { font-size: 0.92rem; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-field-sec { font-weight: 600; font-variant-numeric: tabular-nums; color: rgb(244 244 245 / 0.62); }
+.sv-field-text small {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 0.78rem; line-height: 1.35; color: rgb(244 244 245 / 0.62);
+}
 .sv-field-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8b5cf6; animation: sv-pulse 1.6s ease-in-out infinite; }
 @keyframes sv-pulse { 50% { opacity: 0.35; transform: scale(0.75); } }
 @media (prefers-reduced-motion: reduce) { .sv-field-dot { animation: none; } }
+@container (max-width: 520px) {
+  .sv-field { aspect-ratio: 4 / 3; max-height: none; min-height: 240px; }
+  .sv-field-chip { left: 12px; right: 12px; bottom: 12px; width: auto; max-width: none; border-radius: 14px; padding: 9px 13px 9px 12px; }
+  .sv-field-text small { -webkit-line-clamp: 3; font-size: 0.75rem; }
+}
 
 /* A picture on its own (MathVisual). */
 .sv-standalone { position: relative; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #07070c; color: #f4f4f5; container-type: inline-size; }

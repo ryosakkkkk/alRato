@@ -83,6 +83,27 @@ const EXAMPLES: Example[] = [
     solution: '1. Factorizamos: $(x+3)(x-1) = 0$\n2. Las soluciones son $x = 2$ y $x = -3$',
     visual: { kind: 'graph', f: 'x^2+2x-3' },
   },
+  {
+    title: 'Una sola frase (también es un video)',
+    note: 'Resuelve $x - 3 = 0$',
+    solution: 'La solución es $x = 3$',
+    visual: { kind: 'graph', f: 'x-3' },
+  },
+  {
+    title: 'Derivación larga (8 pasos)',
+    note: 'Ecuación cuadrática: $x^2 - 5x + 6 = 0$ usando la fórmula general',
+    solution: [
+      '1. Identificamos los coeficientes: $a = 1$, $b = -5$, $c = 6$',
+      '2. Escribimos la fórmula general: $x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$',
+      '3. Sustituimos: $x = \\frac{5 \\pm \\sqrt{25 - 24}}{2}$',
+      '4. Calculamos el discriminante: $25 - 24 = 1$',
+      '5. Su raíz es $\\sqrt{1} = 1$',
+      '6. Con el signo más: $x = \\frac{5 + 1}{2} = 3$',
+      '7. Con el signo menos: $x = \\frac{5 - 1}{2} = 2$',
+      '8. Las soluciones son $x = 2$ y $x = 3$',
+    ].join('\n'),
+    visual: { kind: 'graph', f: 'x^2-5x+6' },
+  },
 ];
 
 const receipt = (task: Receipt['task'], source: Receipt['source'], model: string, latencyMs: number): Receipt => ({
@@ -98,7 +119,10 @@ const receipt = (task: Receipt['task'], source: Receipt['source'], model: string
 });
 
 function GalleryVideo({ example, trace, at }: { example: Example; trace: boolean; at?: number }) {
-  const lines = useMemo(() => splitSolution(example.solution).map((line) => line.text), [example]);
+  const lines = useMemo(() => {
+    const steps = splitSolution(example.solution).map((line) => line.text);
+    return steps.length > 0 ? steps : [example.solution];
+  }, [example]);
   const check = useMemo(() => verifySolution(example.note, lines[lines.length - 1] ?? '', example.visual?.f ?? null), [example, lines]);
   const capture = { receipts: [receipt('read', 'in_cloud', 'gemini-3.5-flash-lite', 1800), receipt('analyze', 'in_cloud', 'gemini-3.5-flash-lite', 900)], textBy: 'ai' } as unknown as Capture;
   const aid = {
@@ -119,7 +143,7 @@ function GalleryVideo({ example, trace, at }: { example: Example; trace: boolean
   );
 }
 
-/** The waiting board, with a clock that counts like the real one will. */
+/** The waiting board, with a clock that counts like the real one will, and the real sentence under it. */
 function FieldDemo() {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -129,7 +153,7 @@ function FieldDemo() {
   return (
     <article className="aid">
       <h3>Esperando a la nube</h3>
-      <SolvingField label={`Resolviendo en la nube · ${seconds} s`} sublabel="Gemini 3.8 Flash" />
+      <SolvingField label="Resolviendo…" seconds={seconds} sublabel="Un modelo en la nube lo razona; luego este dispositivo comprueba la respuesta, sin IA." />
     </article>
   );
 }

@@ -9,7 +9,8 @@ function useNumber() {
   const { lang } = useI18n();
   return useMemo(() => {
     const format = new Intl.NumberFormat(lang, { maximumFractionDigits: 3 });
-    return (v: number) => format.format(Math.abs(v) < 1e-9 ? 0 : v).replace('-', '−');
+    // A residue such as -1e-7 from a parsed square root would print "−0".
+    return (v: number) => format.format(Math.abs(v) < 0.0005 ? 0 : v).replace('-', '−');
   }, [lang]);
 }
 

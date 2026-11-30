@@ -131,25 +131,42 @@ export function wordHtml(word: string, bold = false): string {
   return katexHtml(tex) || `<span class="sv-plain">${escapeHtml(word)}</span>`;
 }
 
+/** How one token is set: its TeX rewritten (for colour inside a formula), or a colour or class for the whole token. */
+export interface TokenStyle {
+  tex?: string;
+  color?: string;
+  className?: string;
+}
+
 /**
  * HTML for a run of tokens: one span per word (`sv-w`) and per piece of math (`sv-m`), with the
  * original spaces between them so the line can wrap. `display` sets the math in display style, with
- * full-size fractions and limits under the operator, as in a derivation.
+ * full-size fractions and limits under the operator, as in a derivation. `style` can colour a token.
  */
-export function tokensHtml(tokens: Token[], display = false): string {
-  const inner = (token: Token) =>
-    token.kind === 'math' ? katexHtml(token.tex, display) || `<span class="sv-plain">${escapeHtml(token.tex)}</span>` : wordHtml(token.text, token.bold);
+export function tokensHtml(tokens: Token[], display = false, style?: (token: Token, index: number) => TokenStyle | null): string {
+  const inner = (token: Token, index: number) => {
+    const look = style?.(token, index) ?? null;
+    const html =
+      token.kind === 'math'
+        ? katexHtml(look?.tex ?? token.tex, display) || katexHtml(token.tex, display) || `<span class="sv-plain">${escapeHtml(token.tex)}</span>`
+        : wordHtml(token.text, token.bold);
+    if (!look?.color && !look?.className) return html;
+    const attrs = `${look.className ? ` class="${look.className}"` : ''}${look.color ? ` style="color:${look.color}"` : ''}`;
+    return `<span${attrs}>${html}</span>`;
+  };
   // Tokens written with no space between them ("$x=1$,") stay together on one line.
-  const groups: Token[][] = [];
-  tokens.forEach((token, i) => {
-    if (i > 0 && !token.space) groups[groups.length - 1].push(token);
-    else groups.push([token]);
+  const groups: { token: Token; index: number }[][] = [];
+  tokens.forEach((token, index) => {
+    if (index > 0 && !token.space) groups[groups.length - 1].push({ token, index });
+    else groups.push([{ token, index }]);
   });
   return groups
     .map((group, i) => {
       const space = i > 0 ? ' ' : '';
-      const kind = group[0].kind === 'math' ? 'sv-m' : 'sv-w';
-      return `${space}<span class="${kind}">${group.map(inner).join('')}</span>`;
+      const kind = group[0].token.kind === 'math' ? 'sv-m' : 'sv-w';
+      // A glued group ("$P = 0.7$,") never breaks between its pieces.
+      const glue = group.length > 1 ? ' sv-glue' : '';
+      return `${space}<span class="${kind}${glue}">${group.map(({ token, index }) => inner(token, index)).join('')}</span>`;
     })
     .join('');
 }
@@ -324,7 +341,8 @@ export function AnswerCheckLine({ plot, finalLine }: { plot: string; finalLine: 
   const check = useMemo(() => checkAnswers(plot, finalLine), [plot, finalLine]);
   if (!check) return null;
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 3 });
-  const show = (v: number) => number.format(Math.abs(v) < 1e-9 ? 0 : v).replace('-', '−');
+  // Anything that rounds to zero is written 0, never "−0".
+  const show = (v: number) => number.format(Math.abs(v) < 0.0005 ? 0 : v).replace('-', '−');
   const values = check.values.map((v) => `f(${show(v.x)}) = ${show(v.y)}`).join('  ·  ');
   return (
     <p className="answer-check">

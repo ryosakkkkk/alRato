@@ -23,6 +23,21 @@ describe('the notation of calculus textbooks', () => {
     expect(value('\\sin(x)^2', 0.7)).toBeCloseTo(Math.sin(0.7) ** 2);
   });
 
+  it('keeps what follows the variable outside the function, and reads LaTeX one-character exponents', () => {
+    expect(value('\\sin x \\, e^{x}', 0.7)).toBeCloseTo(Math.sin(0.7) * Math.exp(0.7));
+    expect(value('\\cos x \\, e^{-x}', 0.7)).toBeCloseTo(Math.cos(0.7) * Math.exp(-0.7));
+    expect(value('\\sin^2 3x', 0.7)).toBeCloseTo(Math.sin(2.1) ** 2);
+    expect(value('\\operatorname{sen}^2 x', 0.7)).toBeCloseTo(Math.sin(0.7) ** 2);
+    expect(compileExpression('\\sqrt 2 x = 2', { maxChars: 200 })!(Math.SQRT2)).toBeCloseTo(0);
+    expect(value('\\sqrt 2 x', 0.7)).toBeCloseTo(Math.SQRT2 * 0.7);
+    expect(value('2\\pi x', 1)).toBeCloseTo(2 * Math.PI);
+  });
+
+  it('keeps the base of a logarithm inside the function', () => {
+    expect(evaluateConstant('12/\\log_2 8')).toBeCloseTo(4);
+    expect(evaluateConstant('1/\\log_3 2')).toBeCloseTo(1 / (Math.log(2) / Math.log(3)));
+  });
+
   it('reads logarithms with a base', () => {
     expect(value('\\log_{10}(3x-1)', 2)).toBeCloseTo(Math.log10(5));
     expect(value('\\log_2 x', 8)).toBeCloseTo(3);
