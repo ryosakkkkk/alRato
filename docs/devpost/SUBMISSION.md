@@ -8,13 +8,9 @@ Last updated November 30, 2026. The deadline is **November 30, 2026, 2:00 PM PT*
 
 Done (November 30): the final code is committed, pushed and deployed (`bac363c`), with the Remote Config template deployed (version 2: gemini-3.5-flash-lite as the solver, gemini-3.5-flash for corrections). Unit tests and the end-to-end suite pass (1268 of 1268 checks). The app as shipped was evaluated on 51 exercises ([EVALUATION.md](../EVALUATION.md)). The demo video is recorded and built (`.local/video/out/`, kept outside the repository), with its English captions in [`docs/demo/subtitles-en.srt`](../demo/subtitles-en.srt).
 
-Done on November 30 in the afternoon: the demo video is public on YouTube (https://www.youtube.com/watch?v=A4PwaXczM0I), and the Devpost texts, tags, links and video link are replaced with the ones below.
+Done on November 30 in the afternoon: the demo video is public on YouTube (https://www.youtube.com/watch?v=MtTRmXEQql8), and the Devpost texts, tags, links and video link are replaced with the ones below.
 
-Still open, for the team, in this order:
-
-1. **Upload the gallery images and the thumbnail** (3:2 PNGs, kept outside the repository).
-2. **Tick the eligibility and attestation checkboxes.**
-3. **Press Submit before 2:00 PM PT (5:00 PM in Peru).** Saving a draft is not submitting.
+The entry was submitted on November 30, 2026, before the deadline, with the gallery, the thumbnail, the attestations and the final video. Nothing is left open.
 
 | Contest requirement | Where it is met |
 |---|---|
@@ -22,7 +18,7 @@ Still open, for the team, in this order:
 | Firebase AI Logic imported and really called | [`src/ai/engine.ts`](../../src/ai/engine.ts) |
 | All of the app's AI inference goes through Firebase AI Logic | Every model call is in [`src/ai/engine.ts`](../../src/ai/engine.ts). The experimental WebLLM phone model is compiled out of the contest build ([`src/env.d.ts`](../../src/env.d.ts), [`vite.config.ts`](../../vite.config.ts), [`src/ai/localModel.ts`](../../src/ai/localModel.ts)) |
 | English description: how AI Logic is used, features, value | Section 3 and the [README](../../README.md) |
-| Video of 3 minutes or less, public on YouTube, in English | [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md): 1:55, English captions burned in and an English voice-over (Windows text-to-speech). Public on YouTube: https://www.youtube.com/watch?v=A4PwaXczM0I |
+| Video of 3 minutes or less, public on YouTube, in English | [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md): 2:18, English captions burned in and an English voice-over (Gemini text-to-speech through Firebase AI Logic). Public on YouTube: https://www.youtube.com/watch?v=MtTRmXEQql8 |
 | First 30 seconds: who it is for, the problem, how Firebase AI Logic is used | Title cards at 0:00 and about 0:05 in the video |
 | App supports English | English and Spanish ([`src/i18n/`](../../src/i18n)) |
 | App Check | [`src/firebase/app.ts`](../../src/firebase/app.ts) |

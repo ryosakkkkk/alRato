@@ -4,7 +4,7 @@
 
 alRato is for students who photograph an exercise or the board in class and then get lost in the steps at home. The photo goes through Firebase AI Logic: Gemini in the cloud reads it and solves it, and the device does the rest without any model. It checks the final answer with plain arithmetic, draws the solution, remembers what the student finds hard and schedules spaced practice. On a computer with Gemini Nano, hints and private notes run on the device through the same SDK. "Al rato" is Latin American Spanish for "in a little while".
 
-**Try it:** [alrato-e3564.web.app](https://alrato-e3564.web.app), no account needed. On the home screen, **Try an exercise › Quadratic** runs the whole pipeline without a camera. · **Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=A4PwaXczM0I) (1:55, English voice-over and captions) · **Spanish guide to the system and the Android app:** [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md)
+**Try it:** [alrato-e3564.web.app](https://alrato-e3564.web.app), no account needed. On the home screen, **Try an exercise › Quadratic** runs the whole pipeline without a camera. · **Demo video:** [watch on YouTube](https://www.youtube.com/watch?v=MtTRmXEQql8) (2:18, English voice-over and captions) · **Spanish guide to the system and the Android app:** [docs/COMO-FUNCIONA.md](docs/COMO-FUNCIONA.md)
 
 | | |
 |---|---|
