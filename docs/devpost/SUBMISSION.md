@@ -8,13 +8,13 @@ Last updated November 30, 2026. The deadline is **November 30, 2026, 2:00 PM PT*
 
 Done (November 30): the final code is committed, pushed and deployed (`bac363c`), with the Remote Config template deployed (version 2: gemini-3.5-flash-lite as the solver, gemini-3.5-flash for corrections). Unit tests and the end-to-end suite pass (1268 of 1268 checks). The app as shipped was evaluated on 51 exercises ([EVALUATION.md](../EVALUATION.md)). The demo video is recorded and built (`.local/video/out/`, kept outside the repository), with its English captions in [`docs/demo/subtitles-en.srt`](../demo/subtitles-en.srt).
 
+Done on November 30 in the afternoon: the demo video is public on YouTube (https://www.youtube.com/watch?v=A4PwaXczM0I), and the Devpost texts, tags, links and video link are replaced with the ones below.
+
 Still open, for the team, in this order:
 
-1. **Upload the demo video to YouTube** as a **Public** video, with the title and description in [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md#youtube). The captions are burned into the video, so do not add a caption track too.
-2. **Replace the Devpost texts with the ones below.** The November 27 texts still describe the hint ladder as the main flow and list the phone model that is now compiled out.
-3. **Paste the YouTube link** into the Devpost video field (and, if you like, into the README, where a TODO marks the place).
-4. **Tick the eligibility and attestation checkboxes.**
-5. **Press Submit before 2:00 PM PT (5:00 PM in Peru).** Saving a draft is not submitting.
+1. **Upload the gallery images and the thumbnail** (3:2 PNGs, kept outside the repository).
+2. **Tick the eligibility and attestation checkboxes.**
+3. **Press Submit before 2:00 PM PT (5:00 PM in Peru).** Saving a draft is not submitting.
 
 | Contest requirement | Where it is met |
 |---|---|
@@ -22,7 +22,7 @@ Still open, for the team, in this order:
 | Firebase AI Logic imported and really called | [`src/ai/engine.ts`](../../src/ai/engine.ts) |
 | All of the app's AI inference goes through Firebase AI Logic | Every model call is in [`src/ai/engine.ts`](../../src/ai/engine.ts). The experimental WebLLM phone model is compiled out of the contest build ([`src/env.d.ts`](../../src/env.d.ts), [`vite.config.ts`](../../vite.config.ts), [`src/ai/localModel.ts`](../../src/ai/localModel.ts)) |
 | English description: how AI Logic is used, features, value | Section 3 and the [README](../../README.md) |
-| Video of 3 minutes or less, public on YouTube, in English | [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md): about 2 minutes, English captions burned in and an English voice-over (Windows text-to-speech). **Upload pending** |
+| Video of 3 minutes or less, public on YouTube, in English | [`docs/demo/VIDEO_SCRIPT.md`](../demo/VIDEO_SCRIPT.md): 1:55, English captions burned in and an English voice-over (Windows text-to-speech). Public on YouTube: https://www.youtube.com/watch?v=A4PwaXczM0I |
 | First 30 seconds: who it is for, the problem, how Firebase AI Logic is used | Title cards at 0:00 and about 0:05 in the video |
 | App supports English | English and Spanish ([`src/i18n/`](../../src/i18n)) |
 | App Check | [`src/firebase/app.ts`](../../src/firebase/app.ts) |
