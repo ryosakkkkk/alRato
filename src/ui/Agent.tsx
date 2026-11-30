@@ -26,10 +26,12 @@ export function CheckLine({ check, repaired = false }: { check: SolutionCheck; r
     case 'equation':
       detail = ok
         ? check.values.map((v) => `f(${show(v.x)}) = ${show(v.y)}`).join('  ·  ')
-        : check.values
-            .filter((v) => !v.ok)
-            .map((v) => t('check.equationMiss', { x: show(v.x), y: show(v.y) }))
-            .join('; ');
+        : check.missing?.length
+          ? t('check.equationMissing', { x: check.missing.map((r) => `x ≈ ${show(r)}`).join(', ') })
+          : check.values
+              .filter((v) => !v.ok)
+              .map((v) => t('check.equationMiss', { x: show(v.x), y: show(v.y) }))
+              .join('; ');
       break;
     case 'derivative':
     case 'antiderivative':
@@ -106,7 +108,9 @@ export function AgentTrace({ capture, aid }: { capture: Capture; aid: StudyAid }
     detail: aid.memory && aid.memory.length > 0 ? aid.memory.join(', ') : t('agent.memoryEmpty'),
   });
   const first = aid.attempts?.[0] ?? aid.receipt;
-  steps.push({ icon: 'spark', role: 'agent.solve', where: first.source, detail: [aid.plan, model(first)].filter(Boolean).join(' · ') });
+  // The plan may carry LaTeX signs ("multiplicar por $-1$"); the trace is plain text.
+  const plan = aid.plan?.replace(/\$/g, '').trim();
+  steps.push({ icon: 'spark', role: 'agent.solve', where: first.source, detail: [plan, model(first)].filter(Boolean).join(' · ') });
   const firstFailed = aid.repaired === true;
   steps.push({
     icon: aid.check?.status === 'verified' || (aid.check === null && !firstFailed) ? 'check' : 'alert',

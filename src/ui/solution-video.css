@@ -1,0 +1,240 @@
+/*
+ * The solution video: a dark stage like the math videos it imitates, in solid colours only (no
+ * gradients anywhere). Cyan is the curve, amber the answers, violet what supports them, green the
+ * device's check, rose a mistake. Text and math share KaTeX's Computer Modern, as in LaTeX.
+ * Wide containers get a 16:9 stage (derivation left, picture right); narrow ones stack the title,
+ * the picture and the last lines of the derivation.
+ */
+.sv {
+  --sv-bg: #07070c;
+  --sv-bar: #0c0c13;
+  --sv-ink: #f4f4f5;
+  --sv-soft: rgb(244 244 245 / 0.6);
+  --sv-cyan: #22d3ee;
+  --sv-amber: #fbbf24;
+  --sv-violet: #a78bfa;
+  --sv-accent: #8b5cf6;
+  --sv-green: #22c55e;
+  --sv-rose: #fb7185;
+  --sv-tex: KaTeX_Main, 'Latin Modern Roman', 'CMU Serif', 'Times New Roman', serif;
+  --sv-mono: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  position: relative;
+  container-type: inline-size;
+  border-radius: 20px;
+  overflow: hidden;
+  color: var(--sv-ink);
+  background: var(--sv-bg);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 24px 48px -30px rgb(0 0 0 / 0.7);
+  -webkit-tap-highlight-color: transparent;
+}
+.sv:focus { outline: none; }
+.sv:focus-visible { outline: 3px solid var(--sv-accent); outline-offset: 3px; }
+
+/* The stage. Narrow first: title, picture, the derivation under it, the stamp. */
+.sv-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'title' 'scene' 'col' 'stamp';
+  row-gap: 12px;
+  min-height: 0;
+  padding: 20px 16px 14px;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.sv-stage.sv-noscene { grid-template-areas: 'title' 'col' 'stamp'; }
+
+.sv-corner { position: absolute; width: 10px; height: 10px; border: 0 solid rgb(255 255 255 / 0.2); pointer-events: none; }
+.sv-corner-tl { top: 9px; left: 9px; border-top-width: 1px; border-left-width: 1px; }
+.sv-corner-tr { top: 9px; right: 9px; border-top-width: 1px; border-right-width: 1px; }
+.sv-corner-bl { bottom: 9px; left: 9px; border-bottom-width: 1px; border-left-width: 1px; }
+.sv-corner-br { bottom: 9px; right: 9px; border-bottom-width: 1px; border-right-width: 1px; }
+
+.sv-title {
+  grid-area: title;
+  min-height: 1.3em;
+  padding: 0 14px;
+  text-align: center;
+  font-family: var(--sv-tex);
+  font-size: 14px;
+  line-height: 1.35;
+  color: #e7e5e4;
+  text-wrap: balance;
+}
+
+.sv-col { grid-area: col; position: relative; min-height: 0; max-height: 236px; overflow: hidden; }
+.sv-lines { position: relative; will-change: transform; }
+.sv-steps { list-style: none; margin: 0; padding: 4px 14px 10px 10px; display: flex; flex-direction: column; gap: 13px; }
+.sv-step { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.sv-final .sv-eq { margin-top: 8px; }
+.sv-cap { font-family: var(--sv-tex); font-size: 10.5px; line-height: 1.45; color: var(--sv-soft); }
+.sv-eq { font-family: var(--sv-tex); font-size: 13px; line-height: 1.55; color: var(--sv-ink); }
+.sv-final .sv-eq { color: var(--sv-amber); }
+.sv-final.sv-textonly .sv-cap { color: var(--sv-amber); }
+.sv-textonly .sv-cap { font-size: 12px; color: var(--sv-ink); }
+.sv-n { display: inline-block; min-width: 0.9em; margin-right: 0.3em; font-family: var(--sv-tex); font-size: 1.15em; color: var(--sv-violet); }
+.sv-eq > .sv-n { font-size: 0.85em; }
+/* Words never break; a long formula may wrap after a relation or an operator, as KaTeX allows. */
+.sv-w { white-space: nowrap; }
+.sv-plain { font-family: var(--sv-tex); font-size: 1.21em; }
+.sv-g { display: inline-block; }
+.sv .katex { text-rendering: geometricPrecision; }
+.sv-step { cursor: pointer; }
+.sv-step:hover .sv-n { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The box around the answer, drawn like Manim's SurroundingRectangle, and its check badge. */
+.sv-box { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; opacity: 0; }
+.sv-box rect { fill: none; stroke: var(--sv-amber); stroke-width: 1.5; stroke-linejoin: round; }
+.sv-box-miss rect { stroke: var(--sv-rose); }
+.sv-badge {
+  position: absolute; left: 0; top: 0; z-index: 1;
+  display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%;
+  font: 800 10px/1 system-ui, sans-serif; color: #052e16; background: var(--sv-green);
+  box-shadow: 0 0 0 2px var(--sv-bg);
+  transform: translate(-50%, -50%) scale(0);
+}
+.sv-badge-miss { color: #4c0519; background: var(--sv-rose); }
+
+/* The device's check, stamped under the stage. Agent.tsx styles the pill; here it only stops its own delay. */
+.sv-stamp { grid-area: stamp; display: flex; justify-content: center; min-width: 0; opacity: 0; cursor: default; }
+.sv-stamp .answer-check { margin: 0; animation: none; font-size: 0.8rem; padding: 7px 13px; }
+
+/* The picture. */
+.sv-scene-cell { grid-area: scene; position: relative; min-height: 0; aspect-ratio: 4 / 3; }
+.sv-scene { position: absolute; inset: 0; }
+.sv-svg { position: absolute; left: 0; top: 0; display: block; overflow: visible; }
+.sv-axis { fill: none; stroke: rgb(255 255 255 / 0.36); stroke-width: 1; }
+.sv-arrow { fill: rgb(255 255 255 / 0.5); }
+.sv-grid line { stroke: rgb(255 255 255 / 0.05); stroke-width: 1; }
+.sv-tick { stroke: rgb(255 255 255 / 0.36); stroke-width: 1; }
+.sv-tick-label { fill: rgb(255 255 255 / 0.4); font: 10px var(--sv-tex); text-anchor: middle; }
+.sv-tick-y { text-anchor: end; }
+.sv-axis-label { fill: rgb(255 255 255 / 0.6); font: italic 13px KaTeX_Math, var(--sv-tex); }
+.sv-curve { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sv-curve-2 { stroke-width: 1.8; }
+.sv-trail { fill: none; stroke: #ffffff; stroke-width: 2.2; stroke-linecap: round; }
+.sv-zero { stroke-width: 1.6; stroke-linecap: round; }
+.sv-dot { stroke: var(--sv-bg); stroke-width: 2; }
+.sv-ring { fill: none; stroke-width: 1.2; }
+.sv-drop { stroke-width: 1; stroke-dasharray: 3 4; }
+.sv-bound { stroke-width: 1.2; stroke-dasharray: 4 4; }
+.sv-bar { fill: rgb(34 211 238 / 0.1); stroke: rgb(34 211 238 / 0.5); stroke-width: 1; }
+.sv-line { stroke-width: 1.6; stroke-linecap: round; }
+.sv-line-answer { stroke-width: 1.9; }
+.sv-leg { stroke-width: 1.2; stroke-dasharray: 3 3; }
+.sv-unit { fill: none; stroke: rgb(255 255 255 / 0.55); stroke-width: 1.3; }
+.sv-radius { stroke: rgb(255 255 255 / 0.85); stroke-width: 1.4; stroke-linecap: round; }
+.sv-arc { fill: none; stroke-width: 1.5; }
+.sv-seg { stroke-width: 2.2; stroke-linecap: round; }
+
+/* Labels on the picture: next to what they name, in its colour, written like the text. */
+.sv-labels { position: absolute; inset: 0; pointer-events: none; }
+.sv-label { position: absolute; white-space: nowrap; font-family: var(--sv-tex); font-size: 11.5px; line-height: 1; }
+.sv-label-sm { font-size: 10px; }
+
+/* The instrument line: the scene's name and live numbers, like the "what is math?" HUD. */
+.sv-hud {
+  position: absolute; left: 2px; right: 2px; bottom: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0;
+  font: 500 9.5px/1.5 var(--sv-mono); letter-spacing: 0.05em; color: rgb(244 244 245 / 0.42);
+  pointer-events: none;
+}
+.sv-hud-kind { display: inline-flex; align-items: center; gap: 6px; flex: none; text-transform: uppercase; letter-spacing: 0.12em; }
+.sv-hud-kind i { width: 5px; height: 5px; border-radius: 50%; }
+.sv-hud-read { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-variant-numeric: tabular-nums; color: rgb(244 244 245 / 0.66); }
+
+/* The controls under the stage. */
+.sv-bar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
+  padding: 7px 12px 9px; background: var(--sv-bar); border-top: 1px solid rgb(255 255 255 / 0.06);
+}
+.sv-btn {
+  display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0 9px; border-radius: 999px;
+  color: #e4e4e7; font-size: 0.8rem; font-weight: 650; white-space: nowrap;
+  transition: background-color 0.15s ease;
+}
+.sv-btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.08); }
+.sv-btn:focus-visible { outline: 2px solid var(--sv-accent); outline-offset: 1px; }
+.sv-play { width: 32px; padding: 0; color: #ffffff; background: var(--sv-accent); }
+.sv-play:hover:not(:disabled) { background: #7c3aed; }
+.sv-all { display: inline-flex; align-items: center; gap: 6px; color: var(--sv-violet); }
+.sv-all:disabled { opacity: 0.4; cursor: default; }
+.sv-track { position: relative; flex: 1 1 140px; min-width: 100px; height: 26px; margin: 0 8px; display: flex; align-items: center; }
+.sv-rail, .sv-fill { position: absolute; left: 0; right: 0; height: 3px; border-radius: 3px; }
+.sv-rail { background: rgb(255 255 255 / 0.14); }
+.sv-fill { background: var(--sv-accent); transform-origin: left center; transform: scaleX(0); }
+.sv-mark { position: absolute; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: rgb(255 255 255 / 0.3); }
+.sv-knob-layer { position: absolute; inset: 0; display: flex; align-items: center; pointer-events: none; will-change: transform; }
+.sv-knob {
+  width: 11px; height: 11px; margin-left: -5.5px; border-radius: 50%;
+  background: #ffffff; box-shadow: 0 0 0 3px rgb(139 92 246 / 0.38);
+}
+.sv-seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.sv-track:has(.sv-seek:focus-visible) { outline: 2px solid var(--sv-accent); outline-offset: 2px; border-radius: 8px; }
+.sv-time { flex: none; font: 600 0.72rem var(--sv-mono); font-variant-numeric: tabular-nums; color: rgb(244 244 245 / 0.66); }
+.sv-stepno { flex: none; font-size: 0.74rem; font-weight: 650; color: var(--sv-violet); white-space: nowrap; }
+
+/* Phones: the timeline gets its own row above the buttons; the scene's name gives its room to the numbers. */
+@container (max-width: 519px) {
+  .sv-track { order: -1; flex: 1 1 100%; }
+  .sv-stepno { margin-right: auto; }
+  .sv-all-text { display: none; }
+  .sv-all { width: 32px; padding: 0; }
+  .sv-hud-kind { display: none; }
+  .sv-hud { justify-content: flex-end; }
+  .sv-stamp .answer-check { font-size: 0.74rem; padding: 6px 12px; gap: 8px; }
+}
+
+/* Wide: a 16:9 stage, derivation on the left (42 %), picture on the right (58 %). */
+@container (min-width: 640px) {
+  .sv-stage {
+    aspect-ratio: 16 / 9;
+    grid-template-columns: minmax(0, 42fr) minmax(0, 58fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: 'title title' 'col scene' 'stamp stamp';
+    column-gap: 2.4cqi;
+    row-gap: 1.3cqi;
+    padding: 2.5cqi 2.8cqi 2cqi;
+  }
+  .sv-stage.sv-noscene { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'title' 'col' 'stamp'; }
+  .sv-noscene .sv-col { justify-self: center; width: min(100%, 62cqi); }
+  .sv-title { font-size: clamp(14px, 1.85cqi, 21px); padding: 0 6cqi; }
+  .sv-col { max-height: none; }
+  .sv-scene-cell { aspect-ratio: auto; }
+  .sv-steps { gap: 1.55cqi; }
+  .sv-cap { font-size: clamp(10px, 1.12cqi, 13px); }
+  .sv-eq { font-size: clamp(12px, 1.5cqi, 17.5px); }
+  .sv-textonly .sv-cap { font-size: clamp(11px, 1.3cqi, 15px); }
+  .sv-label { font-size: clamp(11px, 1.2cqi, 13.5px); }
+  .sv-label-sm { font-size: clamp(9.5px, 1cqi, 11.5px); }
+}
+
+/* The home example: which of the built-in examples is playing. */
+.sv-dots { display: inline-flex; gap: 6px; margin-left: auto; padding-right: 2px; }
+.sv-dot-btn { width: 8px; height: 8px; border-radius: 50%; background: var(--edge-soft, rgb(13 13 20 / 0.16)); transition: width 0.25s ease, background-color 0.25s ease; }
+.sv-dot-btn.active { width: 20px; border-radius: 4px; background: #8b5cf6; }
+.sv-dot-btn:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 2px; }
+
+/* While the cloud solves: a board painted in math characters (SolvingField). */
+.sv-field {
+  position: relative; width: 100%; aspect-ratio: 16 / 9; min-height: 190px; max-height: 360px;
+  border-radius: 20px; overflow: hidden; background: #07070c;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.07), 0 24px 48px -30px rgb(0 0 0 / 0.7);
+}
+.sv-field canvas { position: absolute; left: 0; top: 0; display: block; }
+.sv-field-chip {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: flex; align-items: center; gap: 11px; max-width: calc(100% - 32px); padding: 11px 18px 11px 15px;
+  border-radius: 999px; color: #f4f4f5; background: #07070c; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.14);
+}
+.sv-field-text { display: flex; flex-direction: column; min-width: 0; }
+.sv-field-text strong { font-size: 0.95rem; font-weight: 650; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sv-field-text small { font-size: 0.78rem; color: rgb(244 244 245 / 0.62); }
+.sv-field-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #8b5cf6; animation: sv-pulse 1.6s ease-in-out infinite; }
+@keyframes sv-pulse { 50% { opacity: 0.35; transform: scale(0.75); } }
+@media (prefers-reduced-motion: reduce) { .sv-field-dot { animation: none; } }
+
+/* A picture on its own (MathVisual). */
+.sv-standalone { position: relative; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #07070c; color: #f4f4f5; container-type: inline-size; }

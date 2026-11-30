@@ -59,3 +59,22 @@ describe('splitSolution', () => {
     ]);
   });
 });
+
+describe('a transcription that forgot its $ signs', () => {
+  it('shows a line of plain math as math, and keeps text as text', async () => {
+    const { bareMath } = await import('../src/ui/MathText');
+    expect(bareMath('-x^{2} - 2x + 3 = 0')).toBe('$-x^{2} - 2x + 3 = 0$');
+    expect(bareMath('\\sin^2 x + \\cos^2 x = 1')).toBe('$\\sin^2 x + \\cos^2 x = 1$');
+    expect(bareMath('Ejercicio 1')).toBe('Ejercicio 1');
+    expect(bareMath('Resuelve: x = 2')).toBe('Resuelve: x = 2');
+    expect(bareMath('Ya tiene $x = 2$')).toBe('Ya tiene $x = 2$');
+  });
+});
+
+describe('a line break escaped twice by the model', () => {
+  it('becomes a real break before a step number, and nowhere else', async () => {
+    const { unescapeStepBreaks } = await import('../src/ai/validate');
+    expect(unescapeStepBreaks('7. Calcular $x = 3$\\n8. Sustituir: $y = -3$')).toBe('7. Calcular $x = 3$\n8. Sustituir: $y = -3$');
+    expect(unescapeStepBreaks('$a \\neq b$ y $\\nabla f$')).toBe('$a \\neq b$ y $\\nabla f$');
+  });
+});

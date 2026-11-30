@@ -25,6 +25,14 @@ const FUNCS: Record<string, (v: number) => number> = {
   ln: Math.log,
   log: Math.log10,
 };
+/** sin^{-1} x means arcsin x. */
+const INVERSE: Record<string, (v: number) => number> = {
+  sin: Math.asin,
+  sen: Math.asin,
+  cos: Math.acos,
+  tan: Math.atan,
+  tg: Math.atan,
+};
 const CONSTS: Record<string, number> = { pi: Math.PI, e: Math.E };
 const BASE_NAMES = [...Object.keys(FUNCS), ...Object.keys(CONSTS)];
 
@@ -45,6 +53,10 @@ type Token =
 /** Rewrites the LaTeX a note or a model uses into plain notation: \frac{a}{b} becomes ((a)/(b)). */
 export function plainMath(source: string): string {
   let s = source
+    // \log_{10} is log, \log_e is ln, any other base b is ln divided by ln b.
+    .replace(/\\log\s*_\s*\{?\s*([0-9.]+|e)\s*\}?/g, (_, base: string) =>
+      base === '10' ? '\\log ' : base === 'e' ? '\\ln ' : `(1/\\ln(${base}))\\cdot\\ln `,
+    )
     .replace(/\\(?:left|right|displaystyle|limits)/g, '')
     .replace(/\\(?:quad|qquad|[,;:! ])/g, ' ')
     .replace(/\\operatorname\{([a-zA-Z]+)\}/g, '\\$1')
@@ -195,6 +207,20 @@ class Parser {
     return this.power();
   }
 
+  /** Numbers, constants and the variable multiplied with no sign between them: 3x, 2πx, x^2. */
+  private monomial(): Fn | null {
+    let left = this.power();
+    while (left) {
+      const tok = this.peek();
+      if (!tok || !(tok.t === 'num' || tok.t === 'var' || tok.t === 'const')) break;
+      const right = this.power();
+      if (!right) return null;
+      const a = left;
+      left = (x) => a(x) * right(x);
+    }
+    return left;
+  }
+
   private power(): Fn | null {
     const base = this.atom();
     if (!base || !this.isOp('^')) return base;
@@ -217,10 +243,25 @@ class Parser {
       case 'var':
         return (x) => x;
       case 'fn': {
-        const f = FUNCS[tok.v];
-        const arg = this.peek()?.t === '(' ? this.atom() : this.power();
+        let f = FUNCS[tok.v];
+        // sin^2 x and \cos^{3}(2x): the power applies to the function's value. sin^{-1} is arcsin.
+        let exponent: Fn | null = null;
+        if (this.isOp('^')) {
+          this.i += 1;
+          exponent = this.atom();
+          if (!exponent) return null;
+          if (exponent(0) === -1 && exponent(1) === -1) {
+            const inverse = INVERSE[tok.v];
+            if (!inverse) return null;
+            f = inverse;
+            exponent = null;
+          }
+        }
+        // Without brackets the argument is the whole product that follows: sin 3x is sin(3x), not sin(3)·x.
+        const arg = this.peek()?.t === '(' ? this.atom() : this.monomial();
         if (!arg) return null;
-        return (x) => f(arg(x));
+        const power = exponent;
+        return power ? (x) => Math.pow(f(arg(x)), power(x)) : (x) => f(arg(x));
       }
       case '(': {
         const inner = this.expr();

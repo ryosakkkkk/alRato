@@ -45,6 +45,22 @@ function inline(text: string, words: boolean): ReactNode[] {
 const BULLET = /^\s*[-*•]\s+/;
 const NUMBERED = /^\s*\d+[.)]\s+/;
 
+/** Words that may appear in a line of plain math: function names, LaTeX words and variables. */
+const MATH_WORDS = new Set(
+  'sin cos tan sen tg cot sec csc arcsin arccos arctan log ln lim exp sqrt frac dfrac cdot times div pi int sum prod left right infty theta alpha beta gamma delta lambda sigma mathbb operatorname pm mp neq leq geq approx to dx dy dt'.split(' '),
+);
+
+/**
+ * A transcription sometimes forgets the $ signs: "-x^{2} - 2x + 3 = 0". A line with math signs and no
+ * real words is shown as math; a line with words stays text.
+ */
+export function bareMath(line: string): string {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.includes('$') || trimmed.length > 160 || !/[\^\\=_]/.test(trimmed)) return line;
+  const words = trimmed.replace(/\\[a-zA-Z]+/g, ' ').match(/[A-Za-zÀ-ÿ]{3,}/g) ?? [];
+  return words.every((w) => MATH_WORDS.has(w.toLowerCase())) ? `$${trimmed}$` : line;
+}
+
 /** Renders model or student text safely: paragraphs, lists, bold and LaTeX. */
 export const MathText = memo(function MathText({ text, words = false }: { text: string; words?: boolean }) {
   const blocks: ReactNode[] = [];
@@ -64,11 +80,11 @@ export const MathText = memo(function MathText({ text, words = false }: { text: 
         items.push(lines[i].replace(pattern, ''));
         i += 1;
       }
-      const children = items.map((item, n) => <li key={n}>{inline(item, words)}</li>);
+      const children = items.map((item, n) => <li key={n}>{inline(bareMath(item), words)}</li>);
       // Keyed by where the block starts, so it never shares a key with the block that follows it.
       blocks.push(pattern === BULLET ? <ul key={start}>{children}</ul> : <ol key={start}>{children}</ol>);
     } else {
-      blocks.push(<p key={i}>{inline(line, words)}</p>);
+      blocks.push(<p key={i}>{inline(bareMath(line), words)}</p>);
       i += 1;
     }
   }

@@ -6,12 +6,14 @@ import { DetailScreen } from './ui/DetailScreen';
 import { HomeScreen } from './ui/HomeScreen';
 import { IntroSplash } from './ui/IntroSplash';
 import { LibraryScreen } from './ui/LibraryScreen';
+import { PracticeListScreen } from './ui/PracticeListScreen';
 import { PracticeScreen } from './ui/PracticeScreen';
 import { usePath } from './ui/router';
 import { YourAiScreen } from './ui/YourAiScreen';
 
 // Development only: a gallery of every picture and check. Vite drops it from the production build.
 const DevGallery = import.meta.env.DEV ? lazy(() => import('./ui/DevGallery')) : null;
+const DevEval = import.meta.env.DEV ? lazy(() => import('./ui/DevEval')) : null;
 
 function Screen({ path }: { path: string }) {
   const [, section, param] = path.split('/');
@@ -25,15 +27,17 @@ function Screen({ path }: { path: string }) {
     case 'note':
       return param ? <DetailScreen key={param} id={param} /> : <LibraryScreen />;
     case 'practice':
-      return param ? <PracticeScreen key={param} id={param} /> : <HomeScreen />;
-    case 'dev':
-      return DevGallery ? (
+      return param ? <PracticeScreen key={param} id={param} /> : <PracticeListScreen />;
+    case 'dev': {
+      const Page = param === 'eval' ? DevEval : DevGallery;
+      return Page ? (
         <Suspense fallback={null}>
-          <DevGallery />
+          <Page />
         </Suspense>
       ) : (
         <HomeScreen />
       );
+    }
     default:
       return <HomeScreen />;
   }

@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { db } from '../core/db';
-import { addBellmanSample, loadSampleLibrary } from '../core/samples';
+import { addBellmanSample, addSampleExercise, loadSampleLibrary, SAMPLE_EXERCISES, type SampleExercise } from '../core/samples';
 import { useI18n } from '../i18n';
 import { BrandMark } from './Brand';
 import { EngineBadge, NoteRow } from './common';
@@ -49,6 +49,33 @@ export function HomeScreen() {
     }
   }
 
+  async function tryExercise(id: SampleExercise) {
+    setBusy(true);
+    try {
+      go(`/note/${await addSampleExercise(id, lang)}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // One tap, no camera: a judge or a curious student sees the whole pipeline on a real photo.
+  const exercises = (
+    <section className="try-exercises" aria-label={t('home.tryExercise')}>
+      <div className="try-head">
+        <h3 className="try-title">{t('home.tryExercise')}</h3>
+        <small>{t('home.tryExerciseHint')}</small>
+      </div>
+      <div className="try-chips">
+        {SAMPLE_EXERCISES.map((id) => (
+          <button key={id} className="try-chip" onClick={() => void tryExercise(id)} disabled={busy}>
+            <Icon name="spark" size={16} />
+            {t(`sampleEx.${id}`)}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+
   return (
     <div className="stack home">
       <header className="home-head">
@@ -72,14 +99,14 @@ export function HomeScreen() {
 
       {captures.length > 0 && (
         <section className="stats-row" aria-label={t('home.statsTitle')}>
-          <div className="stat-tile">
+          <button className="stat-tile" onClick={() => go('/library')}>
             <strong>{captures.length}</strong>
             <span>{t('home.statNotes')}</span>
-          </div>
-          <div className={dueCards.length > 0 ? 'stat-tile hot' : 'stat-tile'}>
+          </button>
+          <button className={dueCards.length > 0 ? 'stat-tile hot' : 'stat-tile'} onClick={() => go('/practice')}>
             <strong>{dueCards.length}</strong>
             <span>{t('home.statDue')}</span>
-          </div>
+          </button>
           <button className="stat-tile device" onClick={() => go('/ai')}>
             <strong>{onDeviceShare === null ? '—' : `${onDeviceShare}%`}</strong>
             <span>{t('home.statDevice')}</span>
@@ -100,6 +127,8 @@ export function HomeScreen() {
         </button>
       )}
 
+      {captures.length > 0 && exercises}
+
       {captures.length === 0 && (
         <section className="hero">
           <h2>
@@ -118,6 +147,7 @@ export function HomeScreen() {
               {t('home.tryDemo')}
             </button>
           </div>
+          {exercises}
           <SolveDemo />
           <ol className="how">
             <li>{t('home.how1')}</li>

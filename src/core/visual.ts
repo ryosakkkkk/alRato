@@ -186,6 +186,146 @@ export function visualModel(spec: VisualSpec): VisualModel | null {
   }
 }
 
+/* ------------------------------------------------------------------------------------------------
+ * Pixel space: the video draws each scene at its real size, so lines stay one pixel thin.
+ * ---------------------------------------------------------------------------------------------- */
+
+/** A plot area in pixels and the window of the plane it shows. */
+export interface Plot {
+  w: number;
+  h: number;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  win: Window;
+  px: (x: number) => number;
+  py: (y: number) => number;
+  /** The x of the plane under a pixel column. */
+  ix: (p: number) => number;
+}
+
+export function makePlot(w: number, h: number, win: Window, pad = { l: 30, r: 24, t: 18, b: 34 }): Plot {
+  const left = pad.l;
+  const right = Math.max(left + 10, w - pad.r);
+  const top = pad.t;
+  const bottom = Math.max(top + 10, h - pad.b);
+  const px = (x: number) => left + ((x - win.x0) / (win.x1 - win.x0)) * (right - left);
+  const py = (y: number) => bottom - ((y - win.y0) / (win.y1 - win.y0)) * (bottom - top);
+  const ix = (p: number) => win.x0 + ((p - left) / (right - left)) * (win.x1 - win.x0);
+  return { w, h, left, right, top, bottom, win, px, py, ix };
+}
+
+/** The same window widened so one unit has the same length across and up, for circles and curves. */
+export function equalScale(win: Window, w: number, h: number): Window {
+  const cx = (win.x0 + win.x1) / 2;
+  const cy = (win.y0 + win.y1) / 2;
+  const unit = Math.max((win.x1 - win.x0) / Math.max(1, w), (win.y1 - win.y0) / Math.max(1, h));
+  return { x0: cx - (unit * w) / 2, x1: cx + (unit * w) / 2, y0: cy - (unit * h) / 2, y1: cy + (unit * h) / 2 };
+}
+
+/** y = fn(x) as an SVG path in the plot's pixels. The pen lifts at gaps and at asymptotes. */
+export function plotPath(fn: Fn, plot: Plot, from = plot.win.x0, to = plot.win.x1, samples = 320): string {
+  const span = plot.win.y1 - plot.win.y0;
+  let d = '';
+  let pen = false;
+  let prev: number | null = null;
+  for (let k = 0; k <= samples; k += 1) {
+    const x = from + ((to - from) * k) / samples;
+    const y = fn(x);
+    if (!Number.isFinite(y)) {
+      pen = false;
+      prev = null;
+      continue;
+    }
+    if (prev !== null && Math.abs(y - prev) > span * 1.5) pen = false;
+    const cy = Math.max(-plot.h, Math.min(2 * plot.h, plot.py(y)));
+    d += `${pen ? 'L' : 'M'}${plot.px(x).toFixed(1)} ${cy.toFixed(1)}`;
+    pen = true;
+    prev = y;
+  }
+  return d;
+}
+
+/** The last point of the curve, from the right, that is inside the plot: where its label goes. */
+export function curveEnd(fn: Fn, plot: Plot): { x: number; y: number; px: number; py: number } | null {
+  for (let k = 0; k <= 200; k += 1) {
+    const x = plot.win.x1 - ((plot.win.x1 - plot.win.x0) * k) / 200;
+    const y = fn(x);
+    if (!Number.isFinite(y)) continue;
+    const py = plot.py(y);
+    if (py >= plot.top + 2 && py <= plot.bottom - 2) return { x, y, px: plot.px(x), py };
+  }
+  return null;
+}
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+const near = (a: number, b: number) => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(b));
+
+/**
+ * A number as TeX, exact when it is a simple fraction or a simple root (8/3, √2/2, −3) and rounded
+ * otherwise; `exact` says which, so a label can write "≈".
+ */
+export function exactTex(value: number, decimalComma = false): { tex: string; exact: boolean } {
+  if (!Number.isFinite(value)) return { tex: '', exact: false };
+  const sign = value < -1e-12 ? '-' : '';
+  const a = Math.abs(value);
+  if (near(a, Math.round(a))) return { tex: `${Math.round(a) === 0 ? '' : sign}${Math.round(a)}`, exact: true };
+  for (let q = 2; q <= 12; q += 1) {
+    const p = Math.round(a * q);
+    if (p > 0 && gcd(p, q) === 1 && near(a, p / q)) return { tex: `${sign}\\frac{${p}}{${q}}`, exact: true };
+  }
+  const roots: [number, string][] = [
+    [Math.SQRT2, '\\sqrt{2}'],
+    [Math.sqrt(3), '\\sqrt{3}'],
+  ];
+  for (const [root, tex] of roots) {
+    for (let q = 1; q <= 6; q += 1) {
+      const p = Math.round((a * q) / root);
+      if (p > 0 && gcd(p, q) === 1 && near(a, (p * root) / q)) {
+        const top = p === 1 ? tex : `${p}${tex}`;
+        return { tex: q === 1 ? `${sign}${top}` : `${sign}\\frac{${top}}{${q}}`, exact: true };
+      }
+    }
+  }
+  const text = String(Math.round(a * 1000) / 1000);
+  return { tex: `${sign}${decimalComma ? text.replace('.', '{,}') : text}`, exact: false };
+}
+
+/** An angle as TeX: "\frac{\pi}{6}" for π/6, "\pi" for π, otherwise in radians. */
+export function angleTex(angle: number, decimalComma = false): string {
+  const k = angle / Math.PI;
+  for (let q = 1; q <= 12; q += 1) {
+    const p = Math.round(k * q);
+    if (p !== 0 && gcd(Math.abs(p), q) === 1 && near(k, p / q)) {
+      const sign = p < 0 ? '-' : '';
+      const top = Math.abs(p) === 1 ? '\\pi' : `${Math.abs(p)}\\pi`;
+      return q === 1 ? `${sign}${top}` : `${sign}\\frac{${top}}{${q}}`;
+    }
+  }
+  return exactTex(angle, decimalComma).tex;
+}
+
+/** The solver's plain notation as TeX for a label: "x^2+2x-3" is set as x^{2}+2x-3, "sqrt(x)" as √x. */
+export function plainToTex(plain: string): string {
+  let s = plain.replace(/\s+/g, '').replace(/\*\*/g, '^');
+  for (let pass = 0; pass < 6; pass += 1) {
+    const next = s
+      .replace(/sqrt\(([^()]*)\)/g, '\\sqrt{$1}')
+      .replace(/abs\(([^()]*)\)/g, '\\left|$1\\right|')
+      .replace(/\^\(([^()]*)\)/g, '^{$1}');
+    if (next === s) break;
+    s = next;
+  }
+  return s
+    .replace(/\^(\d{2,}|[a-z]\w+)/g, '^{$1}')
+    .replace(/(?<![a-z\\])(arcsin|arccos|arctan|sin|cos|tan|cot|sec|csc|ln|log|exp)(?![a-z])/g, '\\$1 ')
+    .replace(/(?<![a-z\\])sen(?![a-z])/g, '\\operatorname{sen} ')
+    .replace(/(?<![a-z\\])tg(?![a-z])/g, '\\operatorname{tg} ')
+    .replace(/(?<![a-z\\])pi(?![a-z])/g, '\\pi ')
+    .replace(/\*/g, '\\cdot ');
+}
+
 /** Round tick values for an axis: steps of 1, 2 or 5 times a power of ten, about `count` of them. */
 export function niceTicks(min: number, max: number, count = 6): number[] {
   const span = max - min;

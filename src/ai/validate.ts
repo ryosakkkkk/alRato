@@ -28,6 +28,9 @@ export interface HelpOutput {
   visual: VisualSpec | null;
   /** The solver's method in a few words. */
   plan: string;
+  /** Feedback after a full solution: the idea that unlocks the exercise, and the usual mistake. */
+  keyIdea: string;
+  mistake: string;
 }
 
 const invalid = (detail: string) => new AlRatoAiError('invalid_output', detail);
@@ -136,8 +139,14 @@ export function validateAnalysis(raw: Record<string, unknown>): AnalysisOutput {
  * The model may cite a prior note only by an id we offered. Anything else is
  * dropped, so a hallucinated reference can never become a link.
  */
+/**
+ * A model sometimes escapes a line break twice, so "\n8. Next step" arrives as a backslash and an n.
+ * Before a step number it can only be a line break (no LaTeX command is \n followed by a digit).
+ */
+export const unescapeStepBreaks = (text: string): string => text.replace(/\\n(?=\s*\d+[.)]\s)/g, '\n');
+
 export function validateHelp(raw: Record<string, unknown>, candidateIds: readonly string[]): HelpOutput {
-  const body = str(raw.help, 2400);
+  const body = unescapeStepBreaks(str(raw.help, 2400));
   if (!body) throw invalid('empty_help');
 
   const sourceId = str(raw.source_id, 64);
@@ -154,7 +163,7 @@ export function validateHelp(raw: Record<string, unknown>, candidateIds: readonl
   // The plain graph keeps its old field too, so the device check of older solutions still finds it.
   const plot = legacyPlot ?? (visual?.kind === 'graph' ? visual.f : null);
 
-  return { body, link, practice, plot, visual, plan: str(raw.plan, 80) };
+  return { body, link, practice, plot, visual, plan: str(raw.plan, 80), keyIdea: str(raw.key_idea, 280), mistake: str(raw.common_mistake, 280) };
 }
 
 const constantOf = (value: unknown): number | null =>

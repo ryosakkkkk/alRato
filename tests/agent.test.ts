@@ -23,6 +23,13 @@ describe('what alRato learns about the student', () => {
     expect(profile.skills.find((s) => s.key === 'factoring')).toMatchObject({ hintLevel: 4, practiced: 1, remembered: 0 });
   });
 
+  it('does not read a solution shown straight away (solve first) as a struggle', () => {
+    const direct = { ...hint('a', 4), direct: true } as StudyAid;
+    const profile = buildProfile([note('a', ['Factorización'], ['factoring'])], [direct], [card('a', 'remembered')]);
+    expect(profile.hard).toEqual([]);
+    expect(profile.skills.find((s) => s.key === 'factoring')).toMatchObject({ hintLevel: 0, practiced: 1, remembered: 1 });
+  });
+
   it('knows nothing about notes the student never worked on', () => {
     expect(buildProfile([note('a', ['Límites'], ['limits'])], [], []).skills).toEqual([]);
   });

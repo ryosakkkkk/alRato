@@ -1,8 +1,34 @@
 import { describe, expect, it } from 'vitest';
 import { validateHelp } from '../src/ai/validate';
-import { compileFunction, frameFunction } from '../src/core/plot';
+import { compileExpression, compileFunction, evaluateConstant, frameFunction } from '../src/core/plot';
 
 const at = (source: string, x: number) => compileFunction(source)!(x);
+
+describe('the notation of calculus textbooks', () => {
+  const value = (source: string, x: number) => compileExpression(source, { maxChars: 200, requireVariable: false })?.(x) ?? null;
+
+  it('reads powers of trigonometric functions, and sin^{-1} as arcsin', () => {
+    expect(value('\\sin^2 x', 0.7)).toBeCloseTo(Math.sin(0.7) ** 2);
+    expect(value('\\cos^{3}(2x)', 0.7)).toBeCloseTo(Math.cos(1.4) ** 3);
+    expect(value('\\frac{\\cos^3 x}{3} - \\cos x', 0.7)).toBeCloseTo(Math.cos(0.7) ** 3 / 3 - Math.cos(0.7));
+    expect(value('\\operatorname{sen}^{2} x + \\cos^2 x', 1.3)).toBeCloseTo(1);
+    expect(value('\\sin^{-1} x', 0.5)).toBeCloseTo(Math.asin(0.5));
+  });
+
+  it('takes the whole product after a function as its argument', () => {
+    expect(value('\\sin 3x', 0.7)).toBeCloseTo(Math.sin(2.1));
+    expect(value('\\ln 2x', 0.7)).toBeCloseTo(Math.log(1.4));
+    expect(value('\\sin x \\cos x', 0.7)).toBeCloseTo(Math.sin(0.7) * Math.cos(0.7));
+    expect(value('2\\sin x + 1', 0.7)).toBeCloseTo(2 * Math.sin(0.7) + 1);
+    expect(value('\\sin(x)^2', 0.7)).toBeCloseTo(Math.sin(0.7) ** 2);
+  });
+
+  it('reads logarithms with a base', () => {
+    expect(value('\\log_{10}(3x-1)', 2)).toBeCloseTo(Math.log10(5));
+    expect(value('\\log_2 x', 8)).toBeCloseTo(3);
+    expect(evaluateConstant('\\log_{3} 81')).toBeCloseTo(4);
+  });
+});
 
 describe('compileFunction', () => {
   it('reads polynomials with implicit products', () => {

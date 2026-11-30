@@ -14,6 +14,7 @@ import { kickQueue, recoverInterrupted } from './core/queue';
 import { applyTheme, getLang } from './core/settings';
 import { hasAccountSession } from './firebase/auth';
 import { loadRemoteConfig } from './firebase/remoteConfig';
+import { startMeasuringRequests } from './ai/network';
 import { I18nProvider } from './i18n';
 
 // Before the first render, so the chosen theme is there from the first frame.
@@ -28,6 +29,8 @@ createRoot(document.getElementById('root')!).render(
 );
 
 registerSW({ immediate: true });
+// The browser keeps a count of every model request, shown as proof under each answer.
+startMeasuringRequests();
 
 async function boot() {
   // Queued behind any other tab that is working the queue, so boot does not wait for that tab.

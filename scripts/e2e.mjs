@@ -147,6 +147,9 @@ const CANNED = {
     ],
     connection: "You already know weighted averages: each value times its weight. Here the probabilities $P(s'|s)$ are those weights.",
     practice: ["What does $P(s'|s)$ do in the Bellman equation?", 'It weights the value of each next state.'],
+    plan: 'Weighted average of the future values',
+    keyIdea: 'The probabilities are weights: the value is a weighted average of what can come next.',
+    mistake: 'Forgetting to multiply the whole bracket by the probability, not only the reward.',
   },
   es: {
     read: "Ecuación de Bellman\n$V(s) = \\sum_{s'} P(s'|s)\\,[\\, r(s,s') + \\gamma\\, V(s') \\,]$\ndonde:\n- $V(s)$: valor del estado s\n- $P(s'|s)$: probabilidad de transición\n- $r(s,s')$: recompensa\n- $\\gamma$: factor de descuento ($0 < \\gamma < 1$)\nEjercicio: calcula $V(s)$ si $P = 0{,}7$, $r = 2$, $\\gamma = 0{,}9$, $V(s') = 10$",
@@ -169,6 +172,9 @@ const CANNED = {
     ],
     connection: "Ya conoces el promedio ponderado: cada valor por su peso. Aquí las probabilidades $P(s'|s)$ son esos pesos.",
     practice: ["¿Qué hace $P(s'|s)$ en la ecuación de Bellman?", 'Pondera el valor de cada estado siguiente.'],
+    plan: 'Promedio ponderado de los valores futuros',
+    keyIdea: 'Las probabilidades son pesos: el valor es un promedio ponderado de lo que puede venir.',
+    mistake: 'Olvidar multiplicar todo el corchete por la probabilidad, no solo la recompensa.',
   },
 };
 
@@ -196,6 +202,7 @@ function cannedAnswer(task, prompt, lang, canned, editMark) {
     connection: prior ? c.connection : '',
     practice_q: c.practice[0],
     practice_a: c.practice[1],
+    ...(level === 4 ? { plan: c.plan, key_idea: c.keyIdea, common_mistake: c.mistake } : {}),
   });
 }
 
@@ -648,7 +655,7 @@ class Tab {
    * @param consent null (the student has not been asked), 'granted' or 'declined'.
    * @param camera 'granted' (a fake camera) or 'denied'.
    */
-  constructor(scenario, { nano = 'none', consent = null, camera = 'denied', allowErrors = [] } = {}) {
+  constructor(scenario, { nano = 'none', consent = null, camera = 'denied', allowErrors = [], helpMode = 'hints' } = {}) {
     this.scenario = scenario;
     this.browser = scenario.browser;
     this.cdp = scenario.browser.cdp;
@@ -657,6 +664,7 @@ class Tab {
     this.mobile = this.viewport.mobile;
     this.nano = nano;
     this.consent = consent;
+    this.helpMode = helpMode;
     this.camera = camera;
     this.allowErrors = allowErrors;
     this.t = (key, vars) => translate(this.lang, key, vars);
@@ -700,6 +708,7 @@ class Tab {
     await this.inject(`
       if (location.origin === ${JSON.stringify(ORIGIN)}) {
         if (!localStorage.getItem('alrato.lang')) localStorage.setItem('alrato.lang', ${JSON.stringify(this.lang)});
+        if (!localStorage.getItem('alrato.helpMode')) localStorage.setItem('alrato.helpMode', ${JSON.stringify(this.helpMode)});
         ${this.consent ? `if (!localStorage.getItem('alrato.cloudConsent.v1')) localStorage.setItem('alrato.cloudConsent.v1', ${JSON.stringify(this.consent)});` : ''}
       }`);
     if (this.nano === 'none') {
@@ -1151,6 +1160,67 @@ async function climbLadder(tab, levels = 4) {
 const settle = (ms = 700) => sleep(ms);
 
 const shownReceipts = (tab) => tab.textsOf('.receipt button');
+
+/* ------------------------------------------------------------------ */
+/* Journey S: solve first (the default), then the feedback             */
+/* ------------------------------------------------------------------ */
+
+async function journeyS(s) {
+  const tab = await s.tab({ helpMode: 'solve' });
+  const { t, c } = tab;
+  await readyBellman(s, tab);
+
+  await s.step('the exercise is solved without asking, with one request', async () => {
+    await tab.until('the solution', async () => (await tab.count('.aid')) === 1, 20_000);
+    await tab.waitIn('.aid h3', t('ladder.4'));
+    await tab.until('one help request', async () => tab.cloud.count('help') === 1);
+  });
+  await s.step('no hint ladder in the way', async () => {
+    if (await tab.has(t('ladder.intro'))) throw new Error('the ladder intro is still shown');
+    if (await tab.has(t('action.hint'))) throw new Error('still offering a first hint');
+  });
+  await s.step('the feedback follows the solution', async () => {
+    await tab.waitIn('.feedback-card', t('feedback.title'));
+    await tab.waitIn('.feedback-card', c.keyIdea);
+    await tab.waitIn('.feedback-card', c.mistake);
+    await tab.waitIn('.feedback-card', c.plan);
+  });
+  await s.step('practice is offered after the feedback', () => tab.waitText(t('practice.button')));
+  await tab.quality('note, solved first');
+  await tab.shot('s1-solved-first');
+
+  await s.step('coming back does not solve it again', async () => {
+    const path = await tab.path();
+    await tab.goto('/library');
+    await tab.goto(path);
+    await tab.until('the solution again', async () => (await tab.count('.aid')) === 1);
+    await settle(1200);
+    if (tab.cloud.count('help') !== 1) throw new Error(`${tab.cloud.count('help')} help requests`);
+  });
+  await tab.close();
+
+  // A private exercise with no device model: it waits, and opening it never sends a request.
+  const noModel = await s.tab({ helpMode: 'solve' });
+  await capturePrivate(s, noModel);
+  await noModel.waitText(noModel.t('wait.private_needs_device'));
+  await settle(1500);
+  s.expect(noModel.cloud.count() === 0, 'a private exercise is never solved in the cloud', `${noModel.cloud.count()}`);
+  await noModel.close();
+
+  // With Gemini Nano, the same private exercise is solved right here, and the browser's own count says so.
+  const device = await s.tab({ nano: 'ready', helpMode: 'solve' });
+  await capturePrivate(s, device);
+  await s.step('a private exercise is solved on the device, by itself', async () => {
+    await device.waitNoteStatus('ready');
+    await device.until('the solution', async () => (await device.count('.aid')) === 1, 30_000);
+    await device.waitIn('.feedback-card', device.c.keyIdea);
+  });
+  await s.step('nothing was sent, and the measured proof says so', async () => {
+    if (device.cloud.count() !== 0) throw new Error(`${device.cloud.count()} cloud requests`);
+    await device.waitText(device.t('net.none'));
+  });
+  await device.shot('s2-private-on-device');
+}
 
 /* ------------------------------------------------------------------ */
 /* Journey A: first run, the whole product                             */
@@ -2036,6 +2106,7 @@ async function journeyH(s) {
 /* ------------------------------------------------------------------ */
 
 const JOURNEYS = {
+  S: { title: 'Solve first: the exercise is solved at once, then the feedback', run: journeyS },
   A: { title: 'First run: read, organize, hint ladder, linked note, practice, schedule', run: journeyA },
   B: { title: 'Receipts: cloud, on-device, hybrid and declined routes', run: journeyB },
   C: { title: 'Private notes stay on the device', run: journeyC },

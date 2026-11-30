@@ -5,6 +5,10 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  define: {
+    // Off unless VITE_LOCAL_MODEL=on: see src/env.d.ts. A literal, so the WebLLM runtime is dropped from the build.
+    __LOCAL_MODEL__: JSON.stringify(process.env.VITE_LOCAL_MODEL === 'on'),
+  },
   plugins: [
     react(),
     VitePWA({
@@ -65,7 +69,8 @@ export default defineConfig({
   // Explicit, so Vite does not pick up a PostCSS config from a parent folder.
   css: { postcss: { plugins: [] } },
   // .local holds browser profiles, test builds and caches that change constantly.
-  server: { watch: { ignored: ['**/.local/**'] } },
+  // NO_HMR=1 serves a frozen copy of the code: the solver evaluation runs for an hour and must not reload mid-run.
+  server: { watch: { ignored: ['**/.local/**'] }, hmr: process.env.NO_HMR ? false : undefined },
   build: {
     target: 'es2022',
     sourcemap: false,

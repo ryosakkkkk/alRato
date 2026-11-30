@@ -37,6 +37,7 @@ export function AgentRolesCard() {
     { icon: 'spark', role: 'role.hint', why: 'role.hintWhy', who: hintModel, where: hintOnDevice ? 'device' : 'cloud' },
     { icon: 'chip', role: 'role.solve', why: 'role.solveWhy', who: first(config.model_reasoning), where: 'cloud' },
     { icon: 'check', role: 'role.verify', why: 'role.verifyWhy', who: noAi, where: 'device' },
+    { icon: 'replay', role: 'role.repair', why: 'role.repairWhy', who: first(config.model_repair), where: 'cloud' },
     { icon: 'chart', role: 'role.draw', why: 'role.drawWhy', who: noAi, where: 'device' },
     { icon: 'book', role: 'role.remember', why: 'role.rememberWhy', who: noAi, where: 'device' },
   ];

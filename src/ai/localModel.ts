@@ -7,7 +7,15 @@ import { AlRatoAiError } from './errors';
  * GPU through WebGPU (WebLLM). The student downloads it once, on purpose; after that, hints work
  * offline and private notes never need the cloud. It only handles text: reading a photo still
  * needs a vision model, on the device or in the cloud.
+ *
+ * EXPERIMENTAL, AND OFF IN THE CONTEST BUILD. The hackathon asks that all of the app's AI inference
+ * goes through Firebase AI Logic, and WebLLM is not part of it. Unless the build sets
+ * VITE_LOCAL_MODEL=on, this module reports "unsupported", never touches WebGPU, and the WebLLM
+ * runtime is left out of the bundle. The on-device route is then Gemini Nano through Firebase AI Logic.
  */
+
+/** Whether this build includes the experimental phone model. */
+export const LOCAL_MODEL_ENABLED: boolean = __LOCAL_MODEL__;
 
 export interface LocalOption {
   id: string;
@@ -75,6 +83,10 @@ let checked: Promise<LocalStatus> | null = null;
 /** Finds out once whether this device has WebGPU, and which local models it can run. */
 export function checkLocalModel(): Promise<LocalStatus> {
   checked ??= (async () => {
+    if (!LOCAL_MODEL_ENABLED) {
+      publish({ state: 'unsupported', options: [], modelId: null });
+      return status;
+    }
     const gpu = (navigator as Navigator & { gpu?: GpuLike }).gpu;
     const adapter = gpu ? await gpu.requestAdapter().catch(() => null) : null;
     if (!adapter) {
@@ -92,7 +104,10 @@ export function checkLocalModel(): Promise<LocalStatus> {
 }
 
 /** True when a downloaded local model can take a text task right now. */
-export const localModelReady = (): boolean => status.state === 'ready' && Boolean(status.modelId);
+export const localModelReady = (): boolean => LOCAL_MODEL_ENABLED && status.state === 'ready' && Boolean(status.modelId);
+
+/** The WebLLM runtime, or null in a build without the phone model (the import is then compiled away). */
+const runtime = () => (__LOCAL_MODEL__ ? import('@mlc-ai/web-llm') : Promise.resolve(null));
 
 let engine: MLCEngineInterface | null = null;
 let engineId: string | null = null;
@@ -102,7 +117,8 @@ let loading: Promise<MLCEngineInterface> | null = null;
 function loadEngine(modelId: string, onProgress?: (fraction: number) => void): Promise<MLCEngineInterface> {
   if (engine && engineId === modelId) return Promise.resolve(engine);
   loading ??= (async () => {
-    const webllm = await import('@mlc-ai/web-llm');
+    const webllm = await runtime();
+    if (!webllm) throw new AlRatoAiError('device_failed', 'this build has no local model');
     const loaded = await webllm.CreateMLCEngine(modelId, {
       initProgressCallback: (report) => onProgress?.(report.progress),
     });
@@ -135,10 +151,8 @@ export async function removeLocalModel(): Promise<void> {
   engine = null;
   engineId = null;
   localStorage.removeItem(KEY);
-  if (id) {
-    const webllm = await import('@mlc-ai/web-llm');
-    await webllm.deleteModelAllInfoInCache(id).catch(() => undefined);
-  }
+  const webllm = id ? await runtime() : null;
+  if (id && webllm) await webllm.deleteModelAllInfoInCache(id).catch(() => undefined);
   publish({ state: status.options.length > 0 ? 'available' : 'unsupported', modelId: null, progress: null });
 }
 

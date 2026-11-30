@@ -37,7 +37,8 @@ const MAX_HINT = 4;
 export function buildProfile(captures: Capture[], aids: StudyAid[], cards: Card[]): LearnerProfile {
   const deepest = new Map<string, number>();
   for (const aid of aids) {
-    if (aid.action !== 'hint') continue;
+    // A solution shown straight away (solve first) says nothing about struggle: only hints the student climbed do.
+    if (aid.action !== 'hint' || aid.direct) continue;
     deepest.set(aid.captureId, Math.max(deepest.get(aid.captureId) ?? 0, aid.level));
   }
   const practice = new Map<string, { practiced: number; remembered: number }>();

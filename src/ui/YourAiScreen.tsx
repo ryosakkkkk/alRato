@@ -4,7 +4,7 @@ import { setupDeviceModel } from '../ai/engine';
 import { SYNC_ENABLED_KEY, SYNC_OUTBOX_KEY, type CloudDelete } from '../core/captures';
 import { getCloudConsent, openConsentPrompt, setCloudConsent, subscribeConsent } from '../core/consent';
 import { db, kvGet } from '../core/db';
-import { getPreference, getTheme, setPreference, setTheme, type Theme } from '../core/settings';
+import { getHelpMode, getPreference, getTheme, setHelpMode, setPreference, setTheme, type HelpMode, type Theme } from '../core/settings';
 import type { Lang, RoutePreference } from '../core/types';
 import { isCloudConfigured, isFirebaseConfigured } from '../firebase/app';
 import { authState, preloadAuth, signIn, signOutAccount, subscribeAuth, type SignInResult } from '../firebase/auth';
@@ -14,6 +14,7 @@ import { AgentRolesCard, LearnedCard } from './AgentCards';
 import { formatBytes } from './common';
 import { useDevice } from './hooks';
 import { Icon } from './Icon';
+import { LOCAL_MODEL_ENABLED } from '../ai/localModel';
 import { LocalModelCard } from './LocalModelCard';
 import { go } from './router';
 
@@ -249,6 +250,7 @@ export function YourAiScreen() {
   const { t, lang, setLang } = useI18n();
   const device = useDevice();
   const [preference, setPref] = useState<RoutePreference>(getPreference);
+  const [helpMode, setHelpModeState] = useState<HelpMode>(getHelpMode);
   const [theme, setThemeState] = useState<Theme>(getTheme);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const usage = useLiveQuery(() => db.usage.toArray(), []);
@@ -314,13 +316,34 @@ export function YourAiScreen() {
         )}
       </section>
 
-      {/* Without Gemini Nano (phones, and browsers without it), the phone's own model can take the hints. */}
-      {device.text !== 'ready' && <LocalModelCard />}
+      {/* Experimental, and left out of the contest build: every inference goes through Firebase AI Logic. */}
+      {LOCAL_MODEL_ENABLED && device.text !== 'ready' && <LocalModelCard />}
 
       <AgentRolesCard />
       <LearnedCard />
 
       {isCloudConfigured && <CloudCard />}
+
+      <section className="stack-s">
+        <h2 className="section-title">{t('ai.helpModeTitle')}</h2>
+        <div className="choices" role="radiogroup" aria-label={t('ai.helpModeTitle')}>
+          {(['solve', 'hints'] as const).map((option) => (
+            <button
+              key={option}
+              role="radio"
+              aria-checked={helpMode === option}
+              className={helpMode === option ? 'choice active' : 'choice'}
+              onClick={() => {
+                setHelpMode(option);
+                setHelpModeState(option);
+              }}
+            >
+              <strong>{t(`ai.helpMode.${option}`)}</strong>
+              <small>{t(`ai.helpMode.${option}Hint`)}</small>
+            </button>
+          ))}
+        </div>
+      </section>
 
       <section className="stack-s">
         <h2 className="section-title">{t('ai.prefTitle')}</h2>

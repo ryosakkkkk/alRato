@@ -36,6 +36,9 @@ export const HELP_SCHEMA = {
     practice_a: { type: 'string' },
     // Full solutions only: the method in a few words, and the picture the device should draw.
     plan: { type: 'string' },
+    // Full solutions only: the feedback that follows the solution.
+    key_idea: { type: 'string' },
+    common_mistake: { type: 'string' },
     visual: {
       type: 'object',
       properties: {

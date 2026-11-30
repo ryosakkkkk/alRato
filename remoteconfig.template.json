@@ -1,18 +1,23 @@
 {
   "parameters": {
     "model_vision": {
-      "defaultValue": { "value": "gemini-3.5-flash-lite,gemini-3.8-flash,gemini-4-hydrogen" },
+      "defaultValue": { "value": "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-4-hydrogen" },
       "description": "Cloud models that read handwriting and math from a photo, comma-separated. The first is preferred, the rest are backups.",
       "valueType": "STRING"
     },
     "model_text": {
-      "defaultValue": { "value": "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.8-flash" },
+      "defaultValue": { "value": "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash" },
       "description": "Cloud models for organizing notes and writing hints, comma-separated. The first is preferred, the rest are backups.",
       "valueType": "STRING"
     },
     "model_reasoning": {
-      "defaultValue": { "value": "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite" },
-      "description": "Cloud models that write full worked solutions, comma-separated. The strongest comes first; the device checks its answers.",
+      "defaultValue": { "value": "gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3.1-flash-lite" },
+      "description": "Cloud models that write full worked solutions, comma-separated. Chosen by scripts/eval-solver.mjs; the device checks every answer.",
+      "valueType": "STRING"
+    },
+    "model_repair": {
+      "defaultValue": { "value": "gemini-3.5-flash,gemini-4-hydrogen,gemini-3.5-flash-lite" },
+      "description": "Cloud models for the one correction after the device proved a solution wrong: the strongest first.",
       "valueType": "STRING"
     },
     "long_input_chars": {
@@ -24,6 +29,26 @@
       "defaultValue": { "value": "40" },
       "description": "Cloud calls per device per day. After that, the device or the queue takes over.",
       "valueType": "NUMBER"
+    },
+    "solution_timeout_ms": {
+      "defaultValue": { "value": "40000" },
+      "description": "How long the solver may think before the next model in model_reasoning takes over, in milliseconds.",
+      "valueType": "NUMBER"
+    },
+    "solution_max_tokens": {
+      "defaultValue": { "value": "12288" },
+      "description": "Output budget of a full worked solution. On thinking models it covers the thinking and the answer.",
+      "valueType": "NUMBER"
+    },
+    "solution_thinking": {
+      "defaultValue": { "value": "high" },
+      "description": "Thinking level of the solver: minimal, low, medium or high; anything else leaves the model's default.",
+      "valueType": "STRING"
+    },
+    "auto_solve": {
+      "defaultValue": { "value": "true" },
+      "description": "Solve an exercise as soon as its photo is read (solution first, feedback after). Off: the student asks for it.",
+      "valueType": "BOOLEAN"
     }
   }
 }

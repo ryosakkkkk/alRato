@@ -362,7 +362,7 @@ describe('daily quotas and backup models', () => {
     const until = Date.now() + 3_600_000;
     localStorage.setItem(
       'alrato.cloudQuotaOut.v1',
-      JSON.stringify({ 'gemini-3.5-flash-lite': until, 'gemini-3.1-flash-lite': until, 'gemini-3.8-flash': until }),
+      JSON.stringify({ 'gemini-3.5-flash-lite': until, 'gemini-3.1-flash-lite': until, 'gemini-3.5-flash': until }),
     );
     installNano(async () => NANO_JSON);
     const { receipt } = await generate(request());
@@ -374,7 +374,7 @@ describe('daily quotas and backup models', () => {
     const until = Date.now() + 3_600_000;
     localStorage.setItem(
       'alrato.cloudQuotaOut.v1',
-      JSON.stringify({ 'gemini-3.5-flash-lite': until, 'gemini-3.1-flash-lite': until, 'gemini-3.8-flash': until }),
+      JSON.stringify({ 'gemini-3.5-flash-lite': until, 'gemini-3.1-flash-lite': until, 'gemini-3.5-flash': until }),
     );
     installNano(async () => NANO_JSON);
     const { receipt } = await generate(request({ isPrivate: true }));
@@ -432,7 +432,12 @@ describe("the phone's local model (WebGPU)", () => {
   it('leaves a full solution to the strongest cloud model', async () => {
     local.ready = true;
     const { receipt } = await generate(request({ task: 'help', deepReasoning: true }));
-    expect(receipt).toMatchObject({ source: 'in_cloud', reason: 'solution_quality', model: 'gemini-3.8-flash' });
+    expect(receipt).toMatchObject({ source: 'in_cloud', reason: 'solution_quality', model: 'gemini-3.5-flash-lite' });
     expect(local.generate).not.toHaveBeenCalled();
+  });
+
+  it('escalates the correction of a proven mistake to the strongest model', async () => {
+    const { receipt } = await generate(request({ task: 'help', deepReasoning: true, repair: true }));
+    expect(receipt).toMatchObject({ source: 'in_cloud', model: 'gemini-3.5-flash' });
   });
 });

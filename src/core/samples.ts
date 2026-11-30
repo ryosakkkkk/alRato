@@ -67,16 +67,13 @@ async function notebookPage(title: string, lines: Line[]): Promise<Blob> {
   return toBlob(canvas);
 }
 
-async function whiteboard(title: string, lines: Line[]): Promise<Blob> {
+async function whiteboard(title: string, lines: Line[], extra?: (ctx: CanvasRenderingContext2D) => void): Promise<Blob> {
   await document.fonts.load(HAND(44));
   const canvas = document.createElement('canvas');
   canvas.width = 1400;
   canvas.height = 1000;
   const ctx = canvas.getContext('2d')!;
-  const wall = ctx.createLinearGradient(0, 0, 1400, 1000);
-  wall.addColorStop(0, '#d9b98c');
-  wall.addColorStop(1, '#b98f5f');
-  ctx.fillStyle = wall;
+  ctx.fillStyle = '#c9a77a';
   ctx.fillRect(0, 0, 1400, 1000);
   ctx.fillStyle = '#8f9499';
   ctx.fillRect(50, 44, 1300, 900);
@@ -95,7 +92,74 @@ async function whiteboard(title: string, lines: Line[]): Promise<Blob> {
   ctx.lineTo(120 + width, 170);
   ctx.stroke();
   drawLines(ctx, lines, 288, 74, 130);
+  extra?.(ctx);
   return toBlob(canvas);
+}
+
+/** Exercises a judge can try with no camera: each one goes through the real pipeline and each shows one picture and one device check. */
+export const SAMPLE_EXERCISES = ['quadratic', 'intersection', 'integral', 'derivative', 'trig', 'radical'] as const;
+export type SampleExercise = (typeof SAMPLE_EXERCISES)[number];
+
+const INK = '#23303f';
+const RED = '#b5482a';
+
+/** The handwritten board of each sample exercise. */
+function exerciseBoard(id: SampleExercise, lang: Lang): { lines: Line[]; extra?: (ctx: CanvasRenderingContext2D) => void } {
+  const t = (k: Parameters<typeof translate>[1]) => translate(lang, k);
+  const sin = lang === 'es' ? 'sen' : 'sin';
+  switch (id) {
+    case 'quadratic':
+      return { lines: [{ text: t('sampleEx.solve'), size: 58 }, { text: '−x²  −  2x  +  3  =  0', size: 92, x: 260, color: RED }] };
+    case 'intersection':
+      return {
+        lines: [
+          { text: t('sampleEx.meet'), size: 58 },
+          { text: 'y  =  2x + 1', size: 86, x: 300, color: RED },
+          { text: 'y  =  x²  −  2', size: 86, x: 300, color: RED },
+        ],
+      };
+    case 'integral':
+      return {
+        lines: [{ text: t('sampleEx.compute'), size: 58 }],
+        // ∫ with its limits, drawn by hand: π above, 0 below, then the integrand.
+        extra: (ctx) => {
+          ctx.fillStyle = RED;
+          ctx.font = HAND(190);
+          ctx.fillText('∫', 300, 560);
+          ctx.font = HAND(62);
+          ctx.fillText('π', 385, 380);
+          ctx.fillText('0', 330, 610);
+          ctx.font = HAND(92);
+          ctx.fillText(`${sin}(x) dx`, 440, 500);
+        },
+      };
+    case 'derivative':
+      return {
+        lines: [
+          { text: 'f(x)  =  x³  −  2x', size: 92, x: 260, color: RED },
+          { text: t('sampleEx.find'), size: 64, x: 260, color: INK },
+        ],
+      };
+    case 'trig':
+      return { lines: [{ text: t('sampleEx.compute'), size: 58 }, { text: `${sin}(π/6)  +  cos(π/3)`, size: 88, x: 220, color: RED }] };
+    case 'radical':
+      return { lines: [{ text: t('sampleEx.solve'), size: 58 }, { text: '√(x + 2)  =  x', size: 96, x: 300, color: RED }] };
+  }
+}
+
+/**
+ * A sample exercise on a whiteboard, as if photographed in class. Nothing is pre-filled: the photo is
+ * read, organized and solved by the real pipeline, so a judge sees every step and every receipt.
+ */
+export async function addSampleExercise(id: SampleExercise, lang: Lang): Promise<string> {
+  const board = exerciseBoard(id, lang);
+  const n = SAMPLE_EXERCISES.indexOf(id) + 1;
+  const blob = await whiteboard(`${translate(lang, 'sampleEx.board')} ${n}`, board.lines, board.extra);
+  const { image, thumb } = await prepareImage(blob);
+  const capture = blankCapture({ image, thumb, comment: '', isSample: true });
+  await db.captures.add(capture);
+  kickQueue();
+  return capture.id;
 }
 
 /**

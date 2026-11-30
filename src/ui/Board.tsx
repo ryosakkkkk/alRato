@@ -1,162 +1,323 @@
 import katex from 'katex';
-import { useLayoutEffect, useMemo, useRef } from 'react';
-import { matchSymbols } from '../core/morph';
+import { useMemo } from 'react';
 import { checkAnswers } from '../core/verify';
 import { useI18n } from '../i18n';
 
-/** Seconds per written word or math symbol, and the pause between two steps. */
-const GLYPH_S = 0.045;
-const STEP_GAP_S = 0.35;
-
-/** The pieces of a step that appear one by one: plain words and KaTeX's smallest visible symbols. */
-function glyphsOf(root: Element | null): HTMLElement[] {
-  if (!root) return [];
-  return [...root.querySelectorAll<HTMLElement>('.w, .katex-html span')].filter(
-    (el) => el.classList.contains('w') || (el.childElementCount === 0 && (el.textContent ?? '').trim() !== ''),
-  );
-}
-
-/**
- * Times the writing on a board, like a teacher at the blackboard: each symbol of a step appears in
- * order, then the next step starts. With `fromStart` every step is timed from zero (a full solution);
- * otherwise only steps not written yet start now (the home example, where steps arrive one by one).
- * Returns when each step starts and when the last one finishes, in seconds.
+/*
+ * Writing on the board, the way Manim writes a formula: every glyph is drawn as a thin outline from
+ * left to right and then filled in, one after another. The text is set once with KaTeX (words too,
+ * so letters and math share the same Computer Modern type), each glyph gets its own box, and the
+ * clock of the video paints each one from its start time. Nothing is re-rendered while it plays.
  */
-export function writeBoard(board: HTMLElement, fromStart: boolean): { starts: number[]; total: number } {
-  let t = 0;
-  const starts: number[] = [];
-  for (const step of board.querySelectorAll<HTMLElement>('.step')) {
-    if (!fromStart && step.dataset.written) continue;
-    starts.push(t);
-    const glyphs = glyphsOf(step.querySelector('.step-body'));
-    glyphs.forEach((glyph, k) => {
-      glyph.classList.add('glyph');
-      glyph.style.setProperty('--k', String(k));
+
+/** A word, or one piece of math. `space` says whether a space comes before it. */
+export type Token = { kind: 'word'; text: string; bold?: boolean; space: boolean } | { kind: 'math'; tex: string; space: boolean };
+
+// Closing "$" may not be followed by a digit, so "$10 and $20" stays plain text. Same rule as MathText.
+const INLINE = /(\$\$[^$]+\$\$|\$(?!\s)[^$\n]+?(?<!\s)\$(?!\d)|\*\*[^*\n]+\*\*)/;
+
+/** Splits a line into words and math, keeping where the spaces were. */
+export function tokenize(text: string): Token[] {
+  const out: Token[] = [];
+  let spaceBefore = false;
+  for (const piece of text.split(new RegExp(INLINE.source, 'g'))) {
+    if (!piece) continue;
+    const math = /^\$\$[\s\S]+\$\$$/.test(piece) && piece.length > 4 ? piece.slice(2, -2) : /^\$[^$]+\$$/.test(piece) ? piece.slice(1, -1) : null;
+    if (math !== null && INLINE.test(piece)) {
+      out.push({ kind: 'math', tex: math.trim(), space: spaceBefore });
+      spaceBefore = false;
+      continue;
+    }
+    const bold = /^\*\*[^*]+\*\*$/.test(piece);
+    const body = bold ? piece.slice(2, -2) : piece;
+    const parts = body.split(/(\s+)/);
+    parts.forEach((part) => {
+      if (!part) return;
+      if (/^\s+$/.test(part)) {
+        spaceBefore = true;
+        return;
+      }
+      out.push({ kind: 'word', text: part, bold: bold || undefined, space: spaceBefore });
+      spaceBefore = false;
     });
-    const length = 0.3 + glyphs.length * GLYPH_S;
-    step.style.setProperty('--d', `${t}s`);
-    step.style.setProperty('--e', `${t + length}s`);
-    step.dataset.written = '1';
-    if (fromStart) t += length + STEP_GAP_S;
   }
-  board.style.setProperty('--total', `${t}s`);
-  return { starts, total: t };
+  if (out.length > 0) out[0] = { ...out[0], space: false };
+  return out;
 }
 
-/** KaTeX's smallest visible pieces: the symbols that move, appear or fade in a transformation. */
-function mathSymbols(root: Element): HTMLElement[] {
-  return [...root.querySelectorAll<HTMLElement>('.katex-html span')].filter(
-    (el) => el.childElementCount === 0 && (el.textContent ?? '').trim() !== '',
-  );
-}
+const CONNECTOR = /^(?:y|o|u|e|ó|ni|and|or|nor|then|entonces|luego|,|;|·|=|⇒|→)$/i;
+const PUNCTUATION = /^[.,;:!?…)\]]+$/;
 
-interface SymbolBox {
-  text: string;
-  x: number;
-  y: number;
-  font: string;
-  color: string;
+export interface StepParts {
+  /** The words of a step, set small above its formula. */
+  caption: Token[];
+  /** The math the step arrives at, set large: its last pieces of math and the short words between them. */
+  formula: Token[];
 }
 
 /**
- * The equation at the top of the board, transformed from one step to the next like the math videos:
- * a symbol that stays glides to its new place, a new symbol is written in colour, and a symbol that
- * leaves fades away. The step list below carries the same math as text, so this stage is decorative
- * for screen readers.
+ * "Factorizamos: $(x+3)(x-1)=0$" becomes the caption "Factorizamos" over the formula "(x+3)(x−1)=0",
+ * and "Las soluciones son $x=-3$ y $x=1$" keeps "x = −3 y x = 1" together as the formula. A step
+ * with no math at its end is all caption.
  */
-export function MathMorph({ tex }: { tex: string }) {
-  const host = useRef<HTMLDivElement>(null);
-  const previous = useRef<SymbolBox[] | null>(null);
+export function splitStep(text: string): StepParts {
+  const tokens = tokenize(text);
+  let j = tokens.length;
+  while (j > 0) {
+    const token = tokens[j - 1];
+    if (token.kind === 'math' || CONNECTOR.test(token.text) || PUNCTUATION.test(token.text)) j -= 1;
+    else break;
+  }
+  while (j < tokens.length && tokens[j].kind !== 'math') j += 1;
+  if (j >= tokens.length) return { caption: tokens, formula: [] };
+  const caption = tokens.slice(0, j);
+  const formula = tokens.slice(j).map((token, k) => (k === 0 ? { ...token, space: false } : token));
+  while (formula.length > 1) {
+    const end = formula[formula.length - 1];
+    if (end.kind === 'word' && (PUNCTUATION.test(end.text) || CONNECTOR.test(end.text))) formula.pop();
+    else break;
+  }
+  const lastWord = caption[caption.length - 1];
+  if (lastWord?.kind === 'word') {
+    const trimmed = lastWord.text.replace(/[:,;—–-]+$/, '');
+    if (trimmed) caption[caption.length - 1] = { ...lastWord, text: trimmed };
+    else caption.pop();
+  }
+  return { caption, formula };
+}
 
-  useLayoutEffect(() => {
-    const stage = host.current;
-    const math = stage?.querySelector('.morph-math');
-    if (!stage || !math) return;
-    stage.querySelectorAll('.morph-ghost').forEach((ghost) => ghost.remove());
-    math.innerHTML = katex.renderToString(tex, { displayMode: true, throwOnError: false, trust: false, strict: 'ignore' });
+const TEXT_ESCAPES: Record<string, string> = {
+  '\\': '\\textbackslash{}',
+  '{': '\\{',
+  '}': '\\}',
+  $: '\\$',
+  '&': '\\&',
+  '#': '\\#',
+  '%': '\\%',
+  _: '\\_',
+  '^': '\\textasciicircum{}',
+  '~': '\\textasciitilde{}',
+};
 
-    const origin = stage.getBoundingClientRect();
-    const symbols = mathSymbols(math);
-    symbols.forEach((el) => el.classList.add('msym'));
-    const now = symbols.map((el) => {
-      const r = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return { el, text: (el.textContent ?? '').trim(), x: r.left - origin.left, y: r.top - origin.top, font: style.font, color: style.color };
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const rendered = new Map<string, string>();
+
+/** KaTeX's HTML for `tex`, or '' when KaTeX cannot read it. Cached: the same words come back often. */
+export function katexHtml(tex: string, display = false): string {
+  const key = `${display ? 'D' : 'T'}${tex}`;
+  const hit = rendered.get(key);
+  if (hit !== undefined) return hit;
+  let html = '';
+  try {
+    html = katex.renderToString(display ? `\\displaystyle ${tex}` : tex, {
+      throwOnError: true,
+      output: 'html',
+      strict: 'ignore',
+      trust: false,
+      maxExpand: 200,
     });
-    const before = previous.current;
-    previous.current = now.map(({ text, x, y, font, color }) => ({ text, x, y, font, color }));
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || typeof symbols[0]?.animate !== 'function') return;
+  } catch {
+    html = '';
+  }
+  if (rendered.size > 800) rendered.clear();
+  rendered.set(key, html);
+  return html;
+}
 
-    if (!before) {
-      now.forEach((s, k) =>
-        s.el.animate(
-          [
-            { opacity: 0, transform: 'translateY(8px)', filter: 'blur(3px)' },
-            { opacity: 1, transform: 'none', filter: 'none' },
-          ],
-          { duration: 420, delay: 70 * k, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'both' },
-        ),
-      );
+/** A word set in KaTeX's text font, so "ecuación" gets the same accents and letters as the math. */
+export function wordHtml(word: string, bold = false): string {
+  const tex = `${bold ? '\\textbf' : '\\text'}{${word.replace(/[\\{}$&#%_^~]/g, (c) => TEXT_ESCAPES[c])}}`;
+  return katexHtml(tex) || `<span class="sv-plain">${escapeHtml(word)}</span>`;
+}
+
+/**
+ * HTML for a run of tokens: one span per word (`sv-w`) and per piece of math (`sv-m`), with the
+ * original spaces between them so the line can wrap. `display` sets the math in display style, with
+ * full-size fractions and limits under the operator, as in a derivation.
+ */
+export function tokensHtml(tokens: Token[], display = false): string {
+  const inner = (token: Token) =>
+    token.kind === 'math' ? katexHtml(token.tex, display) || `<span class="sv-plain">${escapeHtml(token.tex)}</span>` : wordHtml(token.text, token.bold);
+  // Tokens written with no space between them ("$x=1$,") stay together on one line.
+  const groups: Token[][] = [];
+  tokens.forEach((token, i) => {
+    if (i > 0 && !token.space) groups[groups.length - 1].push(token);
+    else groups.push([token]);
+  });
+  return groups
+    .map((group, i) => {
+      const space = i > 0 ? ' ' : '';
+      const kind = group[0].kind === 'math' ? 'sv-m' : 'sv-w';
+      return `${space}<span class="${kind}">${group.map(inner).join('')}</span>`;
+    })
+    .join('');
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Glyphs: the smallest pieces that are written one by one, in the order a hand would write them.
+ * ---------------------------------------------------------------------------------------------- */
+
+export type GlyphKind = 'text' | 'box' | 'bar' | 'svg';
+
+export interface Glyph {
+  el: HTMLElement | SVGElement;
+  kind: GlyphKind;
+}
+
+const BARS = ['frac-line', 'overline-line', 'underline-line', 'rule', 'hline', 'hdashline'];
+const INVISIBLE = /[\s\u200b\u200c\u200d\ufeff]/;
+
+/**
+ * Every glyph inside `root`, in writing order: left to right, and top to bottom inside a stack, so a
+ * fraction is written numerator, bar, denominator (KaTeX stores its stacks bottom to top). Each
+ * visible character gets an inline-block of its own (`sv-g`), which is what the writer clips and
+ * fills. Calling it again on the same element finds the same glyphs.
+ */
+export function collectGlyphs(root: Element): Glyph[] {
+  const out: Glyph[] = [];
+  const visit = (node: Node) => {
+    if (node.nodeType === 3) {
+      splitText(node as Text, out);
       return;
     }
+    if (node.nodeType !== 1) return;
+    const el = node as Element;
+    const list = el.classList;
+    if (list.contains('katex-mathml')) return;
+    if (list.contains('sv-g')) {
+      out.push({ el: el as HTMLElement, kind: 'text' });
+      return;
+    }
+    if (el.localName === 'svg') {
+      out.push({ el: el as SVGElement, kind: 'svg' });
+      return;
+    }
+    if (list.contains('katex-accent') || list.contains('accent')) {
+      const box = el.querySelector(':scope > .vlist-t') ?? el;
+      out.push({ el: box as HTMLElement, kind: 'box' });
+      return;
+    }
+    if (BARS.some((name) => list.contains(name))) {
+      out.push({ el: el as HTMLElement, kind: 'bar' });
+      return;
+    }
+    const children = [...el.childNodes];
+    if (list.contains('vlist')) children.reverse();
+    children.forEach(visit);
+  };
+  visit(root);
+  return out;
+}
 
-    const pairs = matchSymbols(
-      before.map((b) => b.text),
-      now.map((n) => n.text),
-    );
-    const stayed = new Set(pairs.values());
-    let fresh = 0;
-    now.forEach((s, j) => {
-      const i = pairs.get(j);
-      if (i !== undefined) {
-        const from = before[i];
-        s.el.animate([{ transform: `translate(${from.x - s.x}px, ${from.y - s.y}px)` }, { transform: 'none' }], {
-          duration: 800,
-          easing: 'cubic-bezier(0.65, 0, 0.25, 1)',
-          fill: 'both',
-        });
-      } else {
-        s.el.animate(
-          [
-            { opacity: 0, transform: 'translateY(10px) scale(0.8)', color: '#f472b6' },
-            { opacity: 1, transform: 'none', color: '#f472b6', offset: 0.55 },
-            { opacity: 1, transform: 'none', color: s.color },
-          ],
-          { duration: 1200, delay: 420 + 70 * fresh, easing: 'ease-out', fill: 'both' },
-        );
-        fresh += 1;
-      }
-    });
-    before.forEach((b, i) => {
-      if (stayed.has(i)) return;
-      const ghost = document.createElement('span');
-      ghost.className = 'morph-ghost';
-      ghost.textContent = b.text;
-      ghost.style.cssText = `left:${b.x}px;top:${b.y}px;font:${b.font};color:${b.color}`;
-      stage.appendChild(ghost);
-      ghost
-        .animate(
-          [
-            { opacity: 1, transform: 'none' },
-            { opacity: 0, transform: 'translateY(-12px) scale(0.7)', color: '#22d3ee' },
-          ],
-          { duration: 520, easing: 'ease-in', fill: 'forwards' },
-        )
-        .finished.then(() => ghost.remove())
-        .catch(() => undefined);
-    });
-  }, [tex]);
+function splitText(node: Text, out: Glyph[]) {
+  const text = node.data;
+  if (!text || !/[^\s\u200b\u200c\u200d\ufeff]/.test(text)) return;
+  const fragment = document.createDocumentFragment();
+  let pending = '';
+  for (const char of Array.from(text)) {
+    if (INVISIBLE.test(char)) {
+      pending += char;
+      continue;
+    }
+    if (pending) {
+      fragment.appendChild(document.createTextNode(pending));
+      pending = '';
+    }
+    const span = document.createElement('span');
+    span.className = 'sv-g';
+    span.textContent = char;
+    fragment.appendChild(span);
+    out.push({ el: span, kind: 'text' });
+  }
+  if (pending) fragment.appendChild(document.createTextNode(pending));
+  node.replaceWith(fragment);
+}
 
-  return (
-    <div ref={host} className="morph" aria-hidden="true">
-      <div className="morph-math" />
-    </div>
-  );
+/** The glyphs of each token span in a row, as units for the script. */
+export function collectUnits(row: Element | null): { glyphs: Glyph[]; units: { count: number; math: boolean }[] } {
+  const glyphs: Glyph[] = [];
+  const units: { count: number; math: boolean }[] = [];
+  if (!row) return { glyphs, units };
+  for (const child of row.children) {
+    const found = collectGlyphs(child);
+    if (found.length === 0) continue;
+    glyphs.push(...found);
+    units.push({ count: found.length, math: child.classList.contains('sv-m') });
+  }
+  return { glyphs, units };
+}
+
+const easeOut = (k: number) => 1 - (1 - k) ** 3;
+
+/**
+ * One glyph at `p` of its writing, from 0 (not there) to 1 (written). First a pen wipes the outline
+ * in from left to right, then the ink fills it, all in the glyph's own colour.
+ */
+export function paintGlyph(glyph: Glyph, p: number): void {
+  const style = glyph.el.style;
+  if (p <= 0 || p >= 1) {
+    style.opacity = p <= 0 ? '0' : '';
+    style.removeProperty('clip-path');
+    style.removeProperty('-webkit-text-stroke');
+    style.removeProperty('-webkit-text-fill-color');
+    if (glyph.kind === 'bar') style.removeProperty('transform');
+    return;
+  }
+  style.opacity = '1';
+  const wipe = easeOut(Math.min(1, p / 0.6));
+  if (glyph.kind === 'bar') {
+    style.transformOrigin = '0 50%';
+    style.transform = `scaleX(${wipe.toFixed(3)})`;
+    return;
+  }
+  style.clipPath = `inset(-45% ${(100 - wipe * 125).toFixed(1)}% -45% -30%)`;
+  if (glyph.kind === 'svg') return;
+  const k = Math.max(0, Math.min(1, (p - 0.32) / 0.68));
+  const fill = k * k * (3 - 2 * k);
+  style.setProperty('-webkit-text-stroke', `${(0.04 * (1 - fill)).toFixed(4)}em currentColor`);
+  style.setProperty('-webkit-text-fill-color', `color-mix(in srgb, currentColor ${(fill * 100).toFixed(1)}%, transparent)`);
+}
+
+interface Scheduled {
+  glyph: Glyph;
+  start: number;
+  dur: number;
+  p: number;
+}
+
+/** Paints a set of glyphs from the clock. Only glyphs whose state changed are touched. */
+export class GlyphWriter {
+  private items: Scheduled[] = [];
+
+  add(glyphs: Glyph[], times: number[], dur: number): void {
+    glyphs.forEach((glyph, i) => {
+      const start = times[i] ?? times[times.length - 1] ?? 0;
+      this.items.push({ glyph, start, dur, p: Number.NaN });
+    });
+  }
+
+  render(time: number): void {
+    for (const item of this.items) {
+      const raw = (time - item.start) / item.dur;
+      const p = raw <= 0 ? 0 : raw >= 1 ? 1 : raw;
+      if (p === item.p) continue;
+      item.p = p;
+      paintGlyph(item.glyph, p);
+    }
+  }
+
+  /** Leaves every glyph written, as if the writer were never there. */
+  release(): void {
+    for (const item of this.items) paintGlyph(item.glyph, 1);
+    this.items = [];
+  }
 }
 
 /**
- * The device's half of the hybrid solution: it puts each stated answer into the function and shows
- * the result. Shown only when every zero of the function is among the answers.
+ * The device's half of the hybrid solution for older saved solutions: it puts each stated answer
+ * into the function and shows the result. Shown only when every zero of the function is among the
+ * answers.
  */
 export function AnswerCheckLine({ plot, finalLine }: { plot: string; finalLine: string }) {
   const { t, lang } = useI18n();

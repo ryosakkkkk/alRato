@@ -20,6 +20,8 @@ export type SolutionCheck =
       values: { x: number; y: number; ok: boolean }[];
       /** Where the equation really holds, as far as the device can find them. */
       roots: number[];
+      /** Real solutions the device found that the final answer leaves out. */
+      missing?: number[];
     }
   | {
       kind: 'derivative' | 'antiderivative';
@@ -48,7 +50,8 @@ type Task =
   | { kind: 'integral'; f: Fn; a: number; b: number }
   | { kind: 'antiderivative'; f: Fn }
   | { kind: 'derivative'; f: Fn; at: number | null }
-  | { kind: 'equation'; F: Fn };
+  /** `fromModel`: the equation came from the solver's picture, not from the note, so its domain may be wider. */
+  | { kind: 'equation'; F: Fn; fromModel?: boolean };
 
 const MATH = /\$\$([^$]+)\$\$|\$([^$\n]+)\$/g;
 const mathOf = (text: string): string[] => [...text.matchAll(MATH)].map((m) => (m[1] ?? m[2]).trim());
@@ -116,7 +119,8 @@ function detectTask(note: string, modelEquation: string | null): Task | null {
       if (f) break;
     }
     if (f) {
-      const point = /[fgh]\s*'\s*\(\s*([^)x]+?)\s*\)/.exec(tidyNote) ?? /(?:en|at)\s+\$?\s*x\s*=\s*([−-]?[\d.,]+)/i.exec(note);
+      const point =
+        /[fgh]\s*'\s*(?:\\left\s*)?\(\s*([^)x]+?)\s*(?:\\right\s*)?\)/.exec(tidyNote) ?? /(?:en|at)\s+\$?\s*x\s*=\s*([−-]?[\d.,]+)/i.exec(note);
       const at = point ? evaluateConstant(point[1].replace('−', '-')) : null;
       return { kind: 'derivative', f, at };
     }
@@ -135,6 +139,9 @@ function detectTask(note: string, modelEquation: string | null): Task | null {
 
   for (const piece of parts) {
     if (!piece.includes('=')) continue;
+    // "x = 0" or "t = 0" states a given value ("en t = 0 el objeto está en x = 0"); it is not an equation to solve.
+    const assignment = /^\s*[a-z]\s*=\s*([^=]+)$/i.exec(piece);
+    if (assignment && evaluateConstant(assignment[1]) !== null) continue;
     const isDefinition = /^\s*(?:[fgh]\s*\(\s*x\s*\)|y)\s*=/.test(piece);
     if (isDefinition && !EQUATION_WORDS.test(note)) continue;
     const F = fnOf(piece);
@@ -142,39 +149,109 @@ function detectTask(note: string, modelEquation: string | null): Task | null {
   }
   if (modelEquation && EQUATION_WORDS.test(note)) {
     const F = fnOf(modelEquation);
-    if (F) return { kind: 'equation', F };
+    if (F) return { kind: 'equation', F, fromModel: true };
   }
   return null;
 }
 
-/** "x = 1", "x_2 = -3", "x = \frac{-2 \pm 4}{2}", "S = \{1, -3\}": the values the solution states for x. */
-export function explicitAnswers(line: string): number[] {
-  const math = mathOf(line).join(' ; ') || line;
-  const s = plainMath(math)
+/**
+ * Phrases that reject a value: "$x = -1$ es extraña", "$x = 0$, que no cumple", "x = -8 se descarta".
+ * They are only looked for in the clause that follows a value, never across a "por tanto" or a comma
+ * that starts the next answer, so a rejection never spills onto the answer that is kept.
+ */
+const REJECT_AFTER =
+  /extrañ|extraneous|se\s+descart|descartad|se\s+rechaz|rechazad|se\s+elimin|no\s+(?:es|son)\s+(?:una\s+)?(?:soluci|v[aá]lid|admisible|posible)|no\s+v[aá]lid|inv[aá]lid|no\s+(?:cumple|satisface|sirve|verifica|pertenece|est[aá]\s+en\s+el\s+dominio)|fuera\s+del\s+dominio|(?:is|are)\s+(?:not\s+(?:a\s+)?(?:solution|valid|allowed)|invalid|rejected|discarded)|not\s+(?:a\s+)?(?:solution|valid)|outside\s+the\s+domain|does\s*n[o']t\s+(?:satisfy|work|hold|belong)|\bfails\b/i;
+/** Verbs that reject the value right after them: "descartamos $x = -1$". */
+const REJECT_BEFORE = /(?:descartamos|rechazamos|eliminamos|excluimos|se\s+descarta|se\s+rechaza|discard(?:ing)?|reject(?:ing)?|exclud(?:e|ing)|excepto|salvo|except)\s*:?\s*$/i;
+/** "ninguna es extraña", "none is extraneous": a negated rejection rejects nothing. */
+const NEGATION = /\b(?:ningun[ao]?|ningún|none|neither|nor)\b|\bsin\b(?!\s+embargo)|no\s+hay\s+que/i;
+/** Where the clause of one answer ends and the next begins. */
+const CLAUSE_END = /[;.]|,\s*(?:y|o|and|or)?\s*(?=$)|\bpor\s+(?:lo\s+)?tanto\b|\bluego\b|\bentonces\b|\bas[ií]\s+que\b|\bas[ií]\b|\bso\b|\btherefore\b|\bthus\b|\bhence\b|\bmientras\s+que\b|\bwhile\b/i;
+/** What separates answers or steps inside one piece of math, written before the LaTeX is simplified. */
+const PIECE_BREAKS = /\\(?:quad|qquad|Rightarrow|Longrightarrow|implies|iff|therefore|because|to|lor|vee|land|wedge)(?![a-zA-Z])|\\\\|⇒|→|∴/g;
+
+interface StatedAnswers {
+  /** Values the line gives as answers. */
+  kept: number[];
+  /** Values the line names only to reject them. */
+  rejected: number[];
+}
+
+function clauseAfter(text: string): string {
+  const cut = CLAUSE_END.exec(text);
+  return cut ? text.slice(0, cut.index) : text;
+}
+
+function clauseBefore(text: string): string {
+  const parts = text.split(/[,;.]|\bpor\s+(?:lo\s+)?tanto\b|\bluego\b|\bentonces\b|\bso\b|\btherefore\b|\bthus\b/i);
+  return parts.at(-1) ?? text;
+}
+
+function rejectedBy(clause: string): boolean {
+  const m = REJECT_AFTER.exec(clause);
+  return Boolean(m) && !NEGATION.test(clause.slice(0, m!.index));
+}
+
+/** The values one piece of math states for x: "x = 1", "x_2 = -3", "x = \frac{-2 \pm 4}{2}", "S = \{1, -3\}", "x = 2, 3". */
+function valuesOf(piece: string): number[] {
+  const s = plainMath(piece.replace(PIECE_BREAKS, ' ; '))
     .replace(/\\pm|±/g, '±')
     .replace(/\\(?:approx|simeq)|≈/g, '=')
     .replace(/\\text\s*\{[^}]*\}/g, ' ; ')
-    .replace(/\\(?:quad|qquad|lor|vee|land|wedge)/g, ' ; ')
     .replace(/\s(?:y|o|ó|u|and|or)\s/g, ' ; ');
   const split = /;|,(?!\d)/;
   const values: number[] = [];
-  const evaluate = (raw: string) => {
+  const evaluate = (raw: string): boolean => {
     const text = raw.replace(/[.:]+\s*$/, '').trim();
-    if (!text) return;
+    if (!text) return false;
     const variants = text.includes('±') ? [text.replace('±', '+'), text.replace('±', '-')] : [text];
+    let found = false;
     for (const variant of variants) {
       const value = evaluateConstant(variant.replace(/^\+/, ''));
-      if (value !== null) values.push(value);
+      if (value !== null) {
+        values.push(value);
+        found = true;
+      }
     }
+    return found;
   };
   for (const set of s.matchAll(/\\\{([^{}]*)\\\}/g)) set[1].split(split).forEach(evaluate);
+  // Inside one piece, after "x = 2", a bare constant continues the list: "x = 2, 3" and "x = -3, \frac{1}{2}".
+  let continuing = false;
   for (const chunk of s.replace(/\\\{[^{}]*\\\}/g, ' ; ').split(split)) {
     const sides = chunk.split('=');
-    if (sides.length < 2) continue;
-    if (!/^\s*x\s*(?:_\s*(?:\{[^{}]*\}|\w))?\s*$/i.test(sides[0])) continue;
-    evaluate(sides[sides.length - 1]);
+    if (sides.length < 2) {
+      continuing = continuing && evaluate(chunk);
+      continue;
+    }
+    continuing = /^\s*x\s*(?:_\s*(?:\{[^{}]*\}|\w))?\s*$/i.test(sides[0]);
+    if (continuing) evaluate(sides[sides.length - 1]);
   }
-  return [...new Set(values.map((v) => Math.round(v * 1e9) / 1e9))];
+  return values;
+}
+
+/** The answers a line states for x, and the values it rejects, each read from its own clause. */
+export function statedAnswers(line: string): StatedAnswers {
+  const matches = [...line.matchAll(MATH)];
+  if (matches.length === 0) return { kept: dedupe(valuesOf(line)), rejected: [] };
+  const kept: number[] = [];
+  const rejected: number[] = [];
+  matches.forEach((m, i) => {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    const next = i < matches.length - 1 ? (matches[i + 1].index ?? line.length) : line.length;
+    const previous = i > 0 ? (matches[i - 1].index ?? 0) + matches[i - 1][0].length : 0;
+    const isRejected = rejectedBy(clauseAfter(line.slice(end, next))) || REJECT_BEFORE.test(clauseBefore(line.slice(previous, start)));
+    (isRejected ? rejected : kept).push(...valuesOf((m[1] ?? m[2]).trim()));
+  });
+  return { kept: dedupe(kept), rejected: dedupe(rejected) };
+}
+
+const dedupe = (values: number[]) => [...new Set(values.map((v) => Math.round(v * 1e9) / 1e9))];
+
+/** The values a solution states for x, leaving out the ones its text rejects. */
+export function explicitAnswers(line: string): number[] {
+  return statedAnswers(line).kept;
 }
 
 const slopeOf = (f: Fn): Fn => (x) => {
@@ -191,17 +268,54 @@ function holds(F: Fn, x: number): boolean {
   return Math.abs(y) <= 1e-6 + 1.5 * (Number.isFinite(slope) ? slope : 0) * rounding;
 }
 
-function checkEquation(F: Fn, finalLine: string): SolutionCheck | null {
+/** Words and signs that limit where the answer may be: then a root outside that range is not missing. */
+const DOMAIN_LIMIT =
+  /interval|interv|dominio|domain|positiv|negativ|natural|entero|integer|[<>≤≥]|\\(?:le|ge|leq|geq|lt|gt|in)(?![a-z])|\[\s*[^\]\n]*,[^\]\n]*\]/i;
+/** A quantity from the real world (a side, an age, a time...) cannot be negative, so its negative root is rightly dropped. */
+const REAL_WORLD =
+  /\blado(?!\s+(?:izquierdo|derecho))|longitud|\blargo|\bancho|altura|\bedad|tiempo|distancia|\bradio\b|per[ií]metro|\barea\b|área|precio|costo|velocidad|\baños|\bmetros|(?<!\b(?:each|both|left|right|other|one)\s)\bside\b|length|width|height|\bage\b|\btime\b|distance|radius|perimeter|price|\bcost\b|speed|\byears|\bmeters|personas|amigos|alumnos|estudiantes|people|friends|students/i;
+/** Periodic equations have infinitely many solutions; the device only ever sees a few of them. Read in the note's math only, so "sin calculadora" does not count. */
+const PERIODIC = /\\?(?:sin|sen|cos|tan|tg|cot|sec|csc)(?![a-z])/i;
+
+/** Words outside the math: a word problem (many words) may rule roots out for reasons the equation does not show. */
+function proseWords(note: string): number {
+  return (note.replace(MATH, ' ').match(/[A-Za-zÀ-ÿ]{3,}/g) ?? []).length;
+}
+
+/** How many equations the note states. With several, the final line may answer only one of them. */
+function equationCount(note: string): number {
+  const parts = mathPieces(note).flatMap((piece) => piece.split(/,(?!\d)|;|\\\\|\\quad|&/));
+  return parts.filter((part) => part.includes('=') && !/^\s*(?:[fgh]\s*\(\s*x\s*\)|y)\s*=/.test(part) && fnOf(part)).length;
+}
+
+/** Whether a stated value stands for a root: the same allowance as an answer rounded to a few decimals. */
+const isNear = (a: number, r: number) => Math.abs(a - r) <= 1.5 * Math.max(0.006, 0.002 * Math.abs(r)) + 0.006;
+
+function checkEquation(F: Fn, finalLine: string, note: string, fromModel = false): SolutionCheck | null {
   const { roots } = frameFunction(F);
-  const answers = explicitAnswers(finalLine);
+  const { kept: answers, rejected } = statedAnswers(finalLine);
+  // Every number on the line, minus the ones it rejects.
+  const numbers = statedNumbers(finalLine).filter((n) => !rejected.some((r) => isNear(r, n)));
   if (answers.length > 0) {
     const values = answers.map((x) => ({ x, y: F(x), ok: holds(F, x) }));
-    const status: CheckStatus = values.every((v) => v.ok) ? 'verified' : 'mismatch';
-    return { kind: 'equation', status, values, roots };
+    // Every answer holds, but a real solution appears nowhere on the line: still not a correct answer.
+    // The check stays quiet whenever the exercise may limit the answers, or the equation is the model's own.
+    const noteMath = mathOf(note).join(' ') || note;
+    const canMiss =
+      !fromModel &&
+      !PERIODIC.test(noteMath) &&
+      !DOMAIN_LIMIT.test(note) &&
+      !REAL_WORLD.test(note) &&
+      equationCount(note) <= 1 &&
+      proseWords(note) <= 12;
+    // A root of the note's own equation is a genuine solution: rejecting it is a mistake too.
+    const mentioned = (r: number) => answers.some((a) => isNear(a, r)) || numbers.some((n) => isNear(n, r));
+    const missing = canMiss && values.every((v) => v.ok) ? roots.filter((r) => !mentioned(r)) : [];
+    const status: CheckStatus = values.every((v) => v.ok) && missing.length === 0 ? 'verified' : 'mismatch';
+    return missing.length > 0 ? { kind: 'equation', status, values, roots, missing } : { kind: 'equation', status, values, roots };
   }
-  // No "x = ..." to read: confirm only when every zero the device finds is among the stated numbers.
+  // No "x = ..." to read: confirm only when every zero the device finds is among the numbers the line keeps.
   if (roots.length === 0) return null;
-  const numbers = statedNumbers(finalLine);
   const found = roots.map((r) => numbers.find((n) => Math.abs(n - r) <= Math.max(0.006, 0.002 * Math.abs(r))));
   if (found.some((n) => n === undefined)) return null;
   return { kind: 'equation', status: 'verified', values: (found as number[]).map((x) => ({ x, y: F(x), ok: true })), roots };
@@ -234,7 +348,7 @@ function compareFunctions(expected: Fn, stated: Fn, kind: 'derivative' | 'antide
 }
 
 /** The result a final line states: the right side of its last equals sign, without "+ C". */
-function statedResult(finalLine: string): string | null {
+export function statedResult(finalLine: string): string | null {
   const math = mainMath(finalLine) ?? finalLine;
   const parts = math.split(/=|\\approx|≈/);
   const rhs = parts[parts.length - 1]
@@ -265,7 +379,7 @@ export function verifySolution(note: string, finalLine: string, modelEquation: s
   if (!task) return checkArithmetic(finalLine);
   switch (task.kind) {
     case 'equation':
-      return checkEquation(task.F, finalLine);
+      return checkEquation(task.F, finalLine, note, task.fromModel === true);
     case 'integral': {
       const computed = simpson(task.f, task.a, task.b);
       const result = statedResult(finalLine);
@@ -288,6 +402,8 @@ export function verifySolution(note: string, finalLine: string, modelEquation: s
         if (!Number.isFinite(computed)) return null;
         return { kind: 'derivative_at', status: close(computed, constant) ? 'verified' : 'mismatch', at: task.at, computed, stated: constant };
       }
+      // A number answers a derivative at a point the device could not read: comparing it with a whole function proves nothing.
+      if (constant !== null) return null;
       const stated = fnOf(result, false);
       return stated ? compareFunctions(slope, stated, 'derivative') : null;
     }
@@ -318,6 +434,10 @@ const show = (v: number) => String(Math.round(v * 10000) / 10000);
 export function repairFeedback(check: SolutionCheck): string {
   switch (check.kind) {
     case 'equation': {
+      if (check.missing?.length) {
+        const near = check.missing.map((r) => `x ≈ ${show(r)}`).join(', ');
+        return `A check on the student's device confirms your answers satisfy the equation, but your final answer leaves out a real solution near ${near}. Find the step where it was lost (for example dividing by an expression that can be zero) and write the corrected solution with every solution.`;
+      }
       const wrong = check.values.filter((v) => !v.ok).map((v) => `x = ${show(v.x)} leaves ${show(v.y)}, not 0`);
       const roots = check.roots.length ? ` The device finds the real solutions near ${check.roots.map((r) => `x ≈ ${show(r)}`).join(', ')}.` : '';
       return `A check on the student's device put your final answers back into the equation (left side minus right side): ${wrong.join('; ')}.${roots} Find the mistake and write the corrected solution.`;

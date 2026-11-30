@@ -43,6 +43,22 @@ export function setTheme(theme: Theme): void {
   applyTheme(theme);
 }
 
+/** What happens when an exercise is photographed: solved at once (the default), or hints first. */
+export type HelpMode = 'solve' | 'hints';
+const HELP_MODE_KEY = 'alrato.helpMode';
+
+export function getHelpMode(): HelpMode {
+  try {
+    return localStorage.getItem(HELP_MODE_KEY) === 'hints' ? 'hints' : 'solve';
+  } catch {
+    return 'solve';
+  }
+}
+
+export function setHelpMode(mode: HelpMode): void {
+  localStorage.setItem(HELP_MODE_KEY, mode);
+}
+
 export function getPreference(): RoutePreference {
   const saved = localStorage.getItem(PREF_KEY);
   return saved === 'local' || saved === 'quality' ? saved : 'balanced';

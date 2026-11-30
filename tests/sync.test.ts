@@ -902,7 +902,7 @@ describe('deployment files stay in step with the code', () => {
     expect(Object.keys(template.parameters).sort()).toEqual(Object.keys(RC_DEFAULTS).sort());
     for (const [key, value] of Object.entries(RC_DEFAULTS)) {
       expect(template.parameters[key].defaultValue.value).toBe(String(value));
-      expect(template.parameters[key].valueType).toBe(typeof value === 'number' ? 'NUMBER' : 'STRING');
+      expect(template.parameters[key].valueType).toBe(typeof value === 'number' ? 'NUMBER' : typeof value === 'boolean' ? 'BOOLEAN' : 'STRING');
     }
   });
 

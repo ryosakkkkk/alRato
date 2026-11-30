@@ -178,43 +178,48 @@ code { font-size: 0.85em; background: var(--chip); padding: 1px 6px; border-radi
 .section-title { font-size: 1.3rem; letter-spacing: -0.025em; }
 .group-title { display: flex; align-items: center; gap: 8px; font-size: 1.12rem; padding-top: 4px; }
 
-/* Phone navigation in the style of iOS 26: a glass capsule with a sliding lens, and the camera on its own. */
+/*
+ * Phone navigation: one glass capsule with five places in the order a student needs them. Home and
+ * notes on the left, the camera in the middle as the main action, raised and in the accent colour,
+ * practice and the AI settings on the right. A lens slides to the active tab.
+ */
 .tabbar {
   position: fixed; z-index: 20;
   left: 12px; right: 12px; bottom: calc(6px + env(safe-area-inset-bottom));
-  display: flex; align-items: center; gap: 10px; height: var(--tabbar);
+  height: var(--tabbar);
   pointer-events: none;
 }
-.tabbar-pill, .tabbar-action {
-  pointer-events: auto;
+.tabbar-pill {
+  position: relative; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center;
+  height: 100%; padding: 5px; border-radius: 999px; pointer-events: auto;
   background: var(--glass-strong); border: 1px solid var(--edge); box-shadow: var(--shadow-lift);
   backdrop-filter: blur(26px) saturate(190%); -webkit-backdrop-filter: blur(26px) saturate(190%);
 }
-.tabbar-pill {
-  position: relative; flex: 1; display: grid; grid-template-columns: repeat(3, 1fr);
-  height: 100%; padding: 5px; border-radius: 999px;
-}
 .tabbar-lens {
-  position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 3);
+  position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 5);
   border-radius: 999px; background: var(--lens);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), inset 0 -8px 16px rgb(120 110 200 / 0.16), 0 8px 18px -10px rgb(40 30 110 / 0.5);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 8px 18px -10px rgb(13 13 20 / 0.35);
   transform: translateX(calc(var(--i, 0) * 100%));
   transition: transform 0.45s cubic-bezier(0.3, 1.35, 0.4, 1), opacity 0.2s ease;
 }
 .tabbar-lens.off { opacity: 0; }
-.tabbar-pill button {
-  position: relative; z-index: 1;
+.tabbar-pill > button:not(.tabbar-camera) {
+  position: relative; z-index: 1; height: 100%;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  border-radius: 999px; color: var(--ink); font-size: 0.72rem; font-weight: 650;
+  border-radius: 999px; color: var(--ink); font-size: 0.66rem; font-weight: 650; letter-spacing: -0.01em;
   transition: color 0.2s ease, transform 0.15s ease;
 }
-.tabbar-pill button.active { color: var(--accent); }
-.tabbar-pill button:active, .tabbar-action:active { transform: scale(0.94); }
-.tabbar-action {
-  flex: none; display: grid; place-items: center; width: var(--tabbar); height: var(--tabbar);
-  border-radius: 50%; color: var(--ink); transition: transform 0.15s ease, background 0.2s ease;
+.tabbar-pill > button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabbar-pill > button.active { color: var(--accent); }
+.tabbar-pill > button:active { transform: scale(0.94); }
+.tabbar-camera {
+  position: relative; z-index: 2; justify-self: center; display: grid; place-items: center;
+  width: 60px; height: 60px; margin-top: -26px; border-radius: 50%;
+  background: #8b5cf6; color: #fff;
+  box-shadow: 0 0 0 5px var(--paper), 0 14px 26px -10px rgb(139 92 246 / 0.8);
+  transition: transform 0.15s ease;
 }
-.tabbar-action.active { background: var(--cta); color: var(--cta-ink); border-color: transparent; }
+.tabbar-camera:active { transform: scale(0.92); }
 
 .wordmark {
   display: inline-flex; align-items: center; gap: 10px;
@@ -226,6 +231,8 @@ code { font-size: 0.85em; background: var(--chip); padding: 1px 6px; border-radi
 .wordmark-lg { font-size: 2rem; gap: 12px; }
 
 .detail-grid { display: flex; flex-direction: column; gap: 18px; }
+.detail-help { min-width: 0; }
+.detail-help:empty { display: none; }
 
 /* Brand mark: draws itself on the splash, sits still everywhere else */
 .brand-mark { flex: none; display: block; overflow: visible; filter: drop-shadow(0 6px 14px rgb(99 102 241 / 0.3)); }
@@ -241,6 +248,7 @@ code { font-size: 0.85em; background: var(--chip); padding: 1px 6px; border-radi
 .nav-cyan { background: #0891b2; }
 .nav-amber { background: #f59e0b; }
 .nav-fuchsia { background: #c026d3; }
+.nav-green { background: #10b981; }
 
 @media (min-width: 960px) {
   .shell { display: grid; grid-template-columns: 272px minmax(0, 1fr); }
@@ -337,6 +345,22 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
   transition: transform 0.15s ease;
 }
 .scan-card:active { transform: scale(0.98); }
+
+/* Try an exercise: one tap, the real pipeline on a photographed whiteboard. */
+.try-exercises { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.try-head { display: flex; flex-direction: column; gap: 2px; }
+.try-title { margin: 0; font-family: var(--sans); font-size: 1.08rem; font-weight: 750; letter-spacing: -0.01em; color: var(--ink); }
+.try-head small { color: var(--ink-soft); font-size: 0.84rem; }
+.try-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.try-chip {
+  display: inline-flex; align-items: center; gap: 7px; padding: 9px 15px; border-radius: 999px;
+  background: var(--glass-strong); border: 1px solid var(--edge); color: var(--ink); font-weight: 650; font-size: 0.92rem;
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+.try-chip .icon { color: var(--accent); }
+.try-chip:hover { border-color: var(--accent); }
+.try-chip:active { transform: scale(0.96); }
+.try-chip:disabled { opacity: 0.6; }
 .scan-tile {
   flex: none; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 18px; color: #fff; background: var(--grad);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.4), 0 12px 24px -12px rgb(139 92 246 / 0.9);
@@ -719,6 +743,40 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
   backdrop-filter: blur(22px) saturate(170%); -webkit-backdrop-filter: blur(22px) saturate(170%);
 }
 .aid h3 { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; }
+
+/* Feedback after a solution: what to keep, what to avoid. Solid colours, one accent per row. */
+.feedback-card {
+  display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: var(--r-l);
+  background: var(--glass-strong); border: 1px solid var(--edge); box-shadow: var(--shadow);
+  animation: feedback-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.feedback-card h3 { display: flex; align-items: center; gap: 10px; font-size: 1.1rem; }
+.feedback-row { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; }
+.feedback-row > .icon {
+  width: 34px; height: 34px; padding: 8px; border-radius: 12px; box-sizing: border-box;
+  color: var(--accent); background: var(--accent-soft);
+}
+.feedback-row strong { display: block; font-size: 0.8rem; font-weight: 750; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); margin-bottom: 2px; }
+.feedback-idea > .icon { color: var(--amber); background: var(--amber-soft); }
+.feedback-mistake > .icon { color: var(--rose); background: var(--rose-soft); }
+.feedback-memory { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 0.86rem; color: var(--ink-soft); }
+.feedback-row:nth-of-type(1) { animation: feedback-in 0.5s 0.1s both; }
+.feedback-row:nth-of-type(2) { animation: feedback-in 0.5s 0.25s both; }
+.feedback-row:nth-of-type(3) { animation: feedback-in 0.5s 0.4s both; }
+@keyframes feedback-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .feedback-card, .feedback-row { animation: none !important; } }
+
+/* The browser's own count of model requests behind an answer. */
+.net-proof { display: flex; align-items: center; gap: 6px; margin: -4px 0 0; font-size: 0.8rem; color: var(--ink-soft); }
+.net-proof .icon { color: var(--accent); flex: none; }
+.net-device .icon { color: var(--mint); }
+
+/* Until the character field arrives: a quiet dark board with the elapsed time. */
+.solving-field {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 220px;
+  padding: 24px; border-radius: var(--r-l); background: #07070c; color: #f4f4f5; text-align: center;
+}
+.solving-field span { color: #a1a1aa; font-size: 0.9rem; max-width: 36ch; }
 .link-card {
   display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--r-m);
   background: var(--tone-board); border: 1px solid var(--edge);
@@ -968,6 +1026,10 @@ button.stat-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-l
 .receipt strong { font-weight: 700; }
 .receipt-device button { color: var(--mint); }
 .receipt p { margin-top: 5px; padding-left: 10px; }
+
+/* The practice list: the question under each note title, and later cards in grey. */
+.practice-q { color: var(--ink-soft); font-size: 0.88rem; overflow-wrap: anywhere; }
+.review-later .review-icon { background: var(--chip); color: var(--ink-soft); box-shadow: none; }
 
 /* Practice: the question sits on the board, the answer on glass */
 .question {

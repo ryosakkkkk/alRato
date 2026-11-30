@@ -2,7 +2,7 @@ import type { Candidate } from '../core/retrieval';
 import { clip } from '../core/text';
 import type { HelpAction, Lang } from '../core/types';
 
-export const PROMPT_VERSION = '2026-11-i';
+export const PROMPT_VERSION = '2026-11-j';
 
 /** Keeps every request inside Gemini Nano's input budget. */
 export const MAX_NOTE_CHARS = 2400;
@@ -45,7 +45,8 @@ const LADDER: Record<number, string> = {
   1: 'Level 1, nudge: ask one guiding question that points the student at the key feature of this exercise (what is given, what is asked, what pattern it shows). Do not name the method or compute anything.',
   2: 'Level 2, hint: name the method to use and say in one sentence why it fits this exercise. Do not compute the result.',
   3: 'Level 3, first step: carry out only the first step, with its result, and ask the student to do the next one.',
-  4: 'Level 4, solution: first work out the answer and check it yourself (substitute it back, or differentiate or integrate back); only then write it. Solve the whole exercise step by step, each step one transformation the student can follow, never skipping a sign change. Write one line per step, numbered "1.", "2.", and put a line break (\\n) between steps, never a single paragraph. Each line: a few words saying what you do, then the result in LaTeX between $ signs, with the result inside the same $...$ as its expression, for example $2 + 9 = 11$. Use at most 8 lines, and end with the final result on its own line; when there is an unknown, write each answer as $x = ...$. Set "plan" to the method in at most 8 words. ' +
+  4: 'Level 4, solution: first work out the answer and check it yourself (substitute it back, or differentiate or integrate back); only then write it. Solve the whole exercise step by step, each step one transformation the student can follow, never skipping a sign change. Write one line per step, numbered "1.", "2.", and put a line break (\\n) between steps, never a single paragraph. Each line: a few words saying what you do, then the result in LaTeX between $ signs, with the result inside the same $...$ as its expression, for example $2 + 9 = 11$. Use at most 8 lines, and end with the final result on its own line; when there is an unknown, write each answer as $x = ...$. That last line states ALL the answers together, never split across lines, for example "Soluciones: $x = -3$ y $x = 1$" or "Punto: $(3, -3)$"; a value you rejected (an extraneous root) is not written there. Set "plan" to the method in at most 8 words. ' +
+    'After the solution comes the feedback: set "key_idea" to the one idea that unlocks this exercise, in one sentence the student can reuse on similar exercises, and "common_mistake" to the mistake students most often make in exactly this kind of exercise and how to avoid it, in one sentence. If the student\'s history names a related difficulty, address it there. ' +
     'Set "visual" to the one picture that helps most: "graph" for one function or one equation in x (f = the function; for an equation move every term to one side); "intersection" for two functions or a system (f and g, each as y in terms of x); "area" for a definite integral (f = the integrand, a and b = the limits); "tangent" for a derivative or slope at a point (f = the function, a = the x of the point); "unit_circle" for the trigonometry of an angle (f = "sin", "cos" or "tan", a = the angle in radians such as "pi/6"); "parametric" for a curve x(t), y(t) (f = x(t), g = y(t), a and b = the range of t); "none" when no picture helps. Write formulas in plain notation such as x^2, sqrt(x), sin(x), pi, e, and leave unused fields "".',
 };
 
@@ -67,7 +68,7 @@ export const helpSystem = (lang: Lang, wordLimit: number): string =>
 - Follow the requested level exactly. Below level 4 never reveal the final answer.
 - Prior notes may be listed. Use one ONLY if it genuinely helps with this note. If so, set "source_id" to its id and write "connection": one sentence that starts from what the student already knows and links it to this note. Otherwise set both to "".
 - practice_q: one short question that checks understanding, answerable in a few words. practice_a: its answer.
-- plan and visual: only for level 4. Otherwise set plan to "" and visual.kind to "none".
+- plan, visual, key_idea and common_mistake: only for level 4. Otherwise set them to "" and visual.kind to "none".
 - If the student's history is given, give more scaffolding on what they find hard and build on what they know.
 ${DATA_RULE}`;
 

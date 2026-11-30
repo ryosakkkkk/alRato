@@ -59,15 +59,19 @@ export function EngineBadge() {
 }
 
 /** Each section has its own colour in the sidebar, so the menu reads at a glance. */
-const NAV: { path: string; label: MessageKey; icon: IconName; tone: 'indigo' | 'cyan' | 'amber' | 'fuchsia' }[] = [
+const NAV: { path: string; label: MessageKey; icon: IconName; tone: 'indigo' | 'cyan' | 'amber' | 'green' | 'fuchsia' }[] = [
   { path: '/', label: 'nav.home', icon: 'home', tone: 'indigo' },
   { path: '/capture', label: 'nav.capture', icon: 'camera', tone: 'cyan' },
   { path: '/library', label: 'nav.library', icon: 'folder', tone: 'amber' },
+  { path: '/practice', label: 'nav.practice', icon: 'book', tone: 'green' },
   { path: '/ai', label: 'nav.ai', icon: 'chip', tone: 'fuchsia' },
 ];
 
-/** The phone tab bar keeps three tabs; the camera is its own round button beside them. */
-const TABS = NAV.filter((item) => item.path !== '/capture');
+/**
+ * The phone bar, in the order a student needs it: home and notes on the left, the camera in the
+ * middle as the main action, practice and the AI settings on the right.
+ */
+const BAR = ['/', '/library', '/capture', '/practice', '/ai'];
 
 function isActive(current: string, path: string) {
   return path === '/' ? current === '/' : current.startsWith(path);
@@ -76,7 +80,7 @@ function isActive(current: string, path: string) {
 export function Shell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const path = usePath();
-  const activeTab = TABS.findIndex((item) => isActive(path, item.path));
+  const activeSlot = BAR.findIndex((slot) => slot !== '/capture' && isActive(path, slot));
   return (
     <div className={path.startsWith('/capture') ? 'shell shell-camera' : 'shell'}>
       <div className="aurora" aria-hidden="true">
@@ -111,24 +115,27 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="tabbar-pill">
           {/* The glass lens slides to the active tab. */}
           <span
-            className={activeTab < 0 ? 'tabbar-lens off' : 'tabbar-lens'}
-            style={{ '--i': Math.max(activeTab, 0) } as CSSProperties}
+            className={activeSlot < 0 ? 'tabbar-lens off' : 'tabbar-lens'}
+            style={{ '--i': Math.max(activeSlot, 0) } as CSSProperties}
             aria-hidden="true"
           />
-          {TABS.map((item) => (
-            <button key={item.path} className={isActive(path, item.path) ? 'active' : ''} onClick={() => go(item.path)}>
-              <Icon name={item.icon} size={24} />
-              <span>{t(item.label)}</span>
-            </button>
-          ))}
+          {BAR.map((slot) => {
+            const item = NAV.find((entry) => entry.path === slot)!;
+            if (slot === '/capture') {
+              return (
+                <button key={slot} className="tabbar-camera" aria-label={t('nav.capture')} onClick={() => go('/capture')}>
+                  <Icon name="camera" size={28} />
+                </button>
+              );
+            }
+            return (
+              <button key={slot} className={isActive(path, slot) ? 'active' : ''} onClick={() => go(slot)}>
+                <Icon name={item.icon} size={23} />
+                <span>{t(item.label)}</span>
+              </button>
+            );
+          })}
         </div>
-        <button
-          className={isActive(path, '/capture') ? 'tabbar-action active' : 'tabbar-action'}
-          aria-label={t('nav.capture')}
-          onClick={() => go('/capture')}
-        >
-          <Icon name="camera" size={26} />
-        </button>
       </nav>
     </div>
   );

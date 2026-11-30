@@ -128,3 +128,29 @@ describe('verifySolution stays quiet when it cannot tell', () => {
     expect(verifySolution('Resuelve $x^2 + 1 = 0$', 'No tiene soluciones reales.')).toBeNull();
   });
 });
+
+describe('verifySolution: an answer that leaves a solution out', () => {
+  it('flags a lost root even when every stated answer holds', () => {
+    const lost = verifySolution('Resuelve $x^3 = x$', 'Dividiendo entre $x$: $x = 1$ o $x = -1$');
+    expect(lost?.status).toBe('mismatch');
+    expect(lost?.kind === 'equation' && lost.missing?.map((r) => Math.round(r) + 0)).toEqual([0]);
+    expect(repairFeedback(lost!)).toContain('leaves out a real solution near x ≈ 0');
+    expect(verifySolution('Resuelve $x^2 + 2x - 3 = 0$', 'La solución es $x = 1$')?.status).toBe('mismatch');
+  });
+
+  it('still confirms complete answers, and stays out of periodic and restricted equations', () => {
+    expect(verifySolution('Resuelve $x^3 = x$', '$x = -1$, $x = 0$ y $x = 1$')?.status).toBe('verified');
+    expect(verifySolution('Resuelve $x^2 - 5x + 6 = 0$', 'Las soluciones son $x = 2, 3$')?.status).toBe('verified');
+    expect(verifySolution('Resuelve $\\sqrt{x + 2} = x$', 'Solo $x = 2$ cumple; $x = -1$ es extraña.')?.status).toBe('verified');
+    expect(verifySolution('Resuelve $\\sin(x) = \\frac{1}{2}$', '$x = \\frac{\\pi}{6}$ y $x = \\frac{5\\pi}{6}$')?.status).toBe('verified');
+    expect(verifySolution('Resuelve $x^2 = 4$ para $x > 0$', '$x = 2$')?.status).toBe('verified');
+  });
+
+  it('reads a list of answers after a single x =', () => {
+    expect(explicitAnswers('$x = 2, 3$')).toEqual([2, 3]);
+    // The list only continues inside one piece of math; the 3 still counts as mentioned for the verdict.
+    expect(explicitAnswers('$x = 2$ y $3$')).toEqual([2]);
+    expect(verifySolution('Resuelve $x^2 - 5x + 6 = 0$', '$x = 2$ y $3$')?.status).toBe('verified');
+    expect(explicitAnswers('$x = -1, y = 3$')).toEqual([-1]);
+  });
+});

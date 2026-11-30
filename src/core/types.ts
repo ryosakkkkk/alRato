@@ -119,6 +119,14 @@ export interface StudyAid {
   attempts?: Receipt[];
   /** Concepts from the student's history that the tutor was told about. */
   memory?: string[];
+  /** The feedback that follows a full solution: the idea to keep, and the mistake to avoid. */
+  feedback?: { keyIdea: string; mistake: string } | null;
+  /** Requests to the cloud models that the browser itself recorded while this aid was made. */
+  measuredCloudRequests?: number;
+  /** A full solution shown straight away (solve first), not reached by climbing the hints. */
+  direct?: boolean;
+  /** The concepts from the student's history that are hard for them (a part of `memory`). */
+  memoryHard?: string[];
 }
 
 /** The kinds of picture the device can draw under a solution, as in an animated math video. */

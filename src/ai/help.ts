@@ -5,7 +5,9 @@ import { getLang } from '../core/settings';
 import { splitSolution } from '../core/solution';
 import type { Capture, HelpAction, NoteKind, Receipt, StudyAid } from '../core/types';
 import { repairFeedback, verifySolution, type SolutionCheck } from '../core/verifier';
-import { generate, type GenerateResult } from './engine';
+import { remote } from '../firebase/remoteConfig';
+import { generate, generateCallsStarted, type GenerateResult } from './engine';
+import { cloudRequestsBetween } from './network';
 import { AlRatoAiError } from './errors';
 import { helpPrompt, helpSystem, helpWordLimit, PROMPT_VERSION } from './prompts';
 import { HELP_SCHEMA } from './schemas';
@@ -91,8 +93,10 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
 
   const isSolution = action === 'hint' && level >= MAX_LEVEL;
   const words = helpWordLimit(action, level);
-  const ask = (repair?: { feedback: string; attempt: string }): Promise<GenerateResult<HelpOutput>> =>
-    generate({
+  let asks = 0;
+  const ask = (repair?: { feedback: string; attempt: string }): Promise<GenerateResult<HelpOutput>> => {
+    asks += 1;
+    return generate({
       task: 'help',
       system: helpSystem(getLang(), words),
       prompt: helpPrompt({ action, level, text: capture.text, comment: capture.comment, candidates, previous, learner, repair }),
@@ -104,10 +108,17 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
         ),
       isPrivate: capture.isPrivate,
       stillPublic: () => isPublicNow(captureId),
-      maxOutputTokens: Math.max(500, words * 5 + (isSolution ? 160 : 0)),
+      // A thinking solver spends most of its budget thinking, so the full solution gets far more room.
+      maxOutputTokens: isSolution ? remote().solution_max_tokens : Math.max(500, words * 5),
       deepReasoning: isSolution,
+      // The device proved the first answer wrong: the correction escalates to the strongest model.
+      repair: Boolean(repair),
     });
+  };
 
+  // The browser's own record of the model requests made while this aid is being made (see network.ts).
+  const measureFrom = performance.now();
+  const callsBefore = generateCallsStarted();
   let { data, receipt } = await ask();
   const attempts: Receipt[] = [receipt];
   let check = isSolution ? checkSolution(capture.text, data) : null;
@@ -133,6 +144,19 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
     throw new AlRatoAiError('stale');
   }
 
+  // A practice question whose answer key the device can prove wrong is dropped, not scheduled for weeks.
+  // Practice often asks for one value ("the larger root"), so a root it leaves out does not count against it.
+  const practiceKey = data.practice ? verifySolution(data.practice.question, data.practice.answer) : null;
+  const keyWrong = practiceKey
+    ? practiceKey.kind === 'equation'
+      ? practiceKey.values.some((v) => !v.ok)
+      : practiceKey.status === 'mismatch'
+    : false;
+  const practice = keyWrong ? null : data.practice;
+  const feedback = isSolution && (data.keyIdea || data.mistake) ? { keyIdea: data.keyIdea, mistake: data.mistake } : null;
+  // Counted only when no other AI task ran meanwhile, so every request in the window is this aid's.
+  const measuredCloudRequests = generateCallsStarted() - callsBefore === asks ? cloudRequestsBetween(measureFrom) : undefined;
+
   const aid: StudyAid = {
     id: newId(),
     captureId,
@@ -141,7 +165,8 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
     level,
     body: data.body,
     link: data.link,
-    practice: data.practice,
+    practice,
+    feedback,
     // A picture shows where the answers are, so only the full solution may draw one.
     plot: isSolution ? data.plot : null,
     visual: isSolution ? data.visual : null,
@@ -150,6 +175,10 @@ async function runHelp(captureId: string, level: number): Promise<StudyAid> {
     repaired,
     attempts,
     memory: [...learner.hard, ...learner.easy],
+    memoryHard: learner.hard,
+    // Solved straight away, with no hint climbed before it: not a sign that the student struggled.
+    direct: isSolution && !earlier.some((a) => a.level < level),
+    measuredCloudRequests,
     receipt,
     promptVersion: PROMPT_VERSION,
     createdAt: Date.now(),

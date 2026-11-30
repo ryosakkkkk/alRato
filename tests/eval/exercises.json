@@ -1,0 +1,555 @@
+[
+  {
+    "id": "A1",
+    "category": "algebra",
+    "statement": "Resuelve la ecuación: $\\frac{3x+5}{2} - \\frac{4x-5}{3} = \\frac{7x+1}{6} - 5$",
+    "answerKind": "roots",
+    "answer": "9",
+    "numeric": [
+      9
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "A2",
+    "category": "algebra",
+    "statement": "Resuelve usando la fórmula cuadrática: $(2x+1)(2x-1) = 24x + 8$",
+    "answerKind": "roots",
+    "answer": "(6-3*sqrt(5))/2, (6+3*sqrt(5))/2",
+    "numeric": [
+      -0.35410196624968454,
+      6.354101966249685
+    ],
+    "visual": "graph"
+  },
+  {
+    "id": "A3",
+    "category": "algebra",
+    "statement": "Resuelve la ecuación: $9x^2 + 30x + 25 = 0$",
+    "answerKind": "roots",
+    "answer": "-5/3",
+    "numeric": [
+      -1.6666666666666667
+    ],
+    "visual": "graph"
+  },
+  {
+    "id": "A4",
+    "category": "algebra",
+    "statement": "Resuelve en $\\mathbb{R}$ la ecuación: $\\left(x + \\frac{1}{2}\\right)^2 = x - 4$",
+    "answerKind": "roots",
+    "answer": "no real roots (complex: -i*sqrt(17)/2, i*sqrt(17)/2)",
+    "numeric": [],
+    "visual": "intersection"
+  },
+  {
+    "id": "A5",
+    "category": "algebra",
+    "statement": "Resuelve la ecuación racional: $\\frac{3x}{x^2 - 9} = \\frac{5}{x - 3}$",
+    "answerKind": "roots",
+    "answer": "-15/2",
+    "numeric": [
+      -7.5
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "A6",
+    "category": "algebra",
+    "statement": "Resuelve la ecuación irracional: $2x - 5 = 1 + \\sqrt{2x}$",
+    "answerKind": "roots",
+    "answer": "9/2",
+    "numeric": [
+      4.5
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "A7",
+    "category": "algebra",
+    "statement": "Resuelve la ecuación exponencial e indica el cambio de variable: $2^{2x+2} + 2^{x+3} = 320$",
+    "answerKind": "roots",
+    "answer": "3",
+    "numeric": [
+      3
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "A8",
+    "category": "algebra",
+    "statement": "Resuelve la ecuación: $\\log_{10}(3x-1) = 1 - \\log_{10}(6x-10)$",
+    "answerKind": "roots",
+    "answer": "2",
+    "numeric": [
+      2
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S1",
+    "category": "systems",
+    "statement": "Resuelve por el método de sustitución el siguiente sistema de ecuaciones: $2x = 12 + 2y$, $3y - 2x = 5y$",
+    "answerKind": "system",
+    "answer": "(3, -3)",
+    "numeric": [
+      3,
+      -3
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S2",
+    "category": "systems",
+    "statement": "Resuelve el sistema por cualquier método: $\\frac{1}{2}x + \\frac{1}{3}y = \\frac{1}{3}$, $\\frac{3}{2}x + \\frac{1}{4}y = -\\frac{1}{8}$",
+    "answerKind": "system",
+    "answer": "(-1/3, 3/2)",
+    "numeric": [
+      -0.3333333333333333,
+      1.5
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S3",
+    "category": "systems",
+    "statement": "Encuentra los puntos de intersección de la parábola $y = x^2 - x - 5$ con la recta $y = x + 3$",
+    "answerKind": "system",
+    "answer": "(-2, 1), (4, 7)",
+    "numeric": [
+      -2,
+      1,
+      4,
+      7
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S4",
+    "category": "systems",
+    "statement": "Resuelve el sistema e indica si la recta es tangente, secante o exterior a la parábola: $y = -2x - 4$, $y = x^2 - 3$",
+    "answerKind": "system",
+    "answer": "(-1, -2); solución única, la recta es tangente a la parábola",
+    "numeric": [
+      -1,
+      -2
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S5",
+    "category": "systems",
+    "statement": "Determina si la parábola $y = (x - 5)^2 - 2$ corta a la recta $y = \\frac{1 - 3x}{2}$; en caso afirmativo, halla los puntos de corte.",
+    "answerKind": "system",
+    "answer": "sin solución real; la recta es exterior a la parábola (no se cortan)",
+    "numeric": [],
+    "visual": "intersection"
+  },
+  {
+    "id": "S6",
+    "category": "systems",
+    "statement": "Halla los puntos de corte de las funciones $y = 3x^2 - 6x$, $y = -x^2 + 6x - 8$ y represéntalas para comprobarlo.",
+    "answerKind": "system",
+    "answer": "(1, -3), (2, 0)",
+    "numeric": [
+      1,
+      -3,
+      2,
+      0
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S7",
+    "category": "systems",
+    "statement": "Resuelve el siguiente sistema e interpreta gráficamente la solución: $y = x^2 - 2x + 3$, $y = \\frac{x^2 + 2}{2}$",
+    "answerKind": "system",
+    "answer": "(2, 3); solución única, las parábolas son tangentes en ese punto",
+    "numeric": [
+      2,
+      3
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "S8",
+    "category": "systems",
+    "statement": "Encuentra las coordenadas exactas de los puntos $A$ y $B$ donde se cortan las parábolas $y = 1 - 4x - 2x^2$, $y = x^2 - 2x - 1$",
+    "answerKind": "system",
+    "answer": "((-1-sqrt(7))/3, (5+8*sqrt(7))/9), ((-1+sqrt(7))/3, (5-8*sqrt(7))/9)",
+    "numeric": [
+      -1.2152504370215302,
+      2.9073344987240803,
+      0.5485837703548635,
+      -1.7962233876129694
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "D1",
+    "category": "derivatives",
+    "statement": "Deriva la siguiente función: $f(x) = -5x^5 + 10x^3 - \\frac{6x^2}{5} + \\frac{x}{3} - \\frac{1}{2}$",
+    "answerKind": "derivative_function",
+    "answer": "-25x^4+30x^2-12x/5+1/3",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "D2",
+    "category": "derivatives",
+    "statement": "Calcula la derivada de $f(x) = (x^2 - 2x) \\cdot (1 - x^2)$",
+    "answerKind": "derivative_function",
+    "answer": "-4x^3+6x^2+2x-2",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "D3",
+    "category": "derivatives",
+    "statement": "Deriva y simplifica: $f(x) = \\frac{4x^3 + 9x^2}{3x + 5}$",
+    "answerKind": "derivative_function",
+    "answer": "(24x^3+87x^2+90x)/(3x+5)^2",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "D4",
+    "category": "derivatives",
+    "statement": "Halla las abscisas $x$ de los puntos en los que la recta tangente a la curva $y = \\left(x - \\frac{6}{x}\\right)^8$ es horizontal.",
+    "answerKind": "roots",
+    "answer": "-sqrt(6), sqrt(6)",
+    "numeric": [
+      -2.449489742783178,
+      2.449489742783178
+    ],
+    "visual": "tangent"
+  },
+  {
+    "id": "D5",
+    "category": "derivatives",
+    "statement": "Sea $f(x) = \\sin^3(3x)$. Calcula $f'\\left(\\frac{\\pi}{9}\\right)$.",
+    "answerKind": "derivative_value",
+    "answer": "27/8",
+    "numeric": [
+      3.375
+    ],
+    "visual": "unit_circle"
+  },
+  {
+    "id": "D6",
+    "category": "derivatives",
+    "statement": "Calcula la derivada y simplifica: $f(x) = \\frac{e^{2x}}{x^2}$",
+    "answerKind": "derivative_function",
+    "answer": "2*e^(2x)*(x-1)/x^3",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "D7",
+    "category": "derivatives",
+    "statement": "Deriva y simplifica al máximo: $f(x) = \\ln\\sqrt{\\frac{1 + \\tan x}{1 - \\tan x}}$",
+    "answerKind": "derivative_function",
+    "answer": "1/cos(2x)",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "D8",
+    "category": "derivatives",
+    "statement": "Calcula la derivada de $f(x) = 4^x$ en el punto $a = 2$, es decir, $f'(2)$.",
+    "answerKind": "derivative_value",
+    "answer": "16*ln(4)",
+    "numeric": [
+      22.18070977791825
+    ],
+    "visual": "tangent"
+  },
+  {
+    "id": "I1",
+    "category": "integrals",
+    "statement": "Calcula la integral definida: $\\int_{-2}^{3} \\left(x^{2}+3x-5\\right)dx$",
+    "answerKind": "integral_value",
+    "answer": "-35/6",
+    "numeric": [
+      -5.833333333333333
+    ],
+    "visual": "area"
+  },
+  {
+    "id": "I2",
+    "category": "integrals",
+    "statement": "Calcula la integral definida: $\\int_{0}^{\\pi} \\operatorname{sen}^{2} x \\, dx$",
+    "answerKind": "integral_value",
+    "answer": "pi/2",
+    "numeric": [
+      1.5707963267948966
+    ],
+    "visual": "area"
+  },
+  {
+    "id": "I3",
+    "category": "integrals",
+    "statement": "Calcula la integral definida y da el resultado exacto: $\\int_{0}^{1} x\\,e^{-2x}\\,dx$",
+    "answerKind": "integral_value",
+    "answer": "(e^2-3)/(4*e^2)",
+    "numeric": [
+      0.14849853757254047
+    ],
+    "visual": "area"
+  },
+  {
+    "id": "I4",
+    "category": "integrals",
+    "statement": "Calcula el área del recinto limitado por la curva $y = x^{3}-6x^{2}+8x$ y el eje $OX$.",
+    "answerKind": "integral_value",
+    "answer": "8",
+    "numeric": [
+      8
+    ],
+    "visual": "area"
+  },
+  {
+    "id": "I5",
+    "category": "integrals",
+    "statement": "Calcula la integral indefinida: $\\int \\left(\\frac{1}{\\sqrt[3]{x}}-\\sqrt[3]{x^{2}}\\right)dx$",
+    "answerKind": "antiderivative",
+    "answer": "3*x^(2/3)/2 - 3*x^(5/3)/5",
+    "numeric": [],
+    "visual": "none"
+  },
+  {
+    "id": "I6",
+    "category": "integrals",
+    "statement": "Resuelve aplicando un cambio de variable: $\\int (x-1)\\left(x^{2}-2x\\right)^{3}dx$",
+    "answerKind": "antiderivative",
+    "answer": "(x^2-2x)^4/8",
+    "numeric": [],
+    "visual": "none"
+  },
+  {
+    "id": "I7",
+    "category": "integrals",
+    "statement": "Calcula la integral indefinida: $\\int \\operatorname{sen}^{3} x \\, dx$",
+    "answerKind": "antiderivative",
+    "answer": "-cos(x)+cos(x)^3/3",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "I8",
+    "category": "integrals",
+    "statement": "Calcula la integral indefinida: $\\int e^{-3x}\\,dx$",
+    "answerKind": "antiderivative",
+    "answer": "-e^(-3x)/3",
+    "numeric": [],
+    "visual": "graph"
+  },
+  {
+    "id": "T1",
+    "category": "trig-arith",
+    "statement": "Calcula sin usar la calculadora: $\\operatorname{sen}\\left(\\frac{\\pi}{4}\\right) - \\cos\\left(\\frac{\\pi}{6}\\right) + \\tan\\left(\\frac{\\pi}{3}\\right)$",
+    "answerKind": "value",
+    "answer": "(sqrt(2)+sqrt(3))/2",
+    "numeric": [
+      1.57313218497
+    ],
+    "visual": "unit_circle"
+  },
+  {
+    "id": "T2",
+    "category": "trig-arith",
+    "statement": "Calcula el valor exacto de: $\\operatorname{sen}\\left(\\frac{2\\pi}{3}\\right)\\cdot\\cos\\left(\\frac{5\\pi}{6}\\right) - \\operatorname{tg}\\left(\\frac{3\\pi}{4}\\right)$",
+    "answerKind": "value",
+    "answer": "1/4",
+    "numeric": [
+      0.25
+    ],
+    "visual": "unit_circle"
+  },
+  {
+    "id": "T3",
+    "category": "trig-arith",
+    "statement": "Sabiendo que $\\operatorname{sen}\\alpha = \\frac{4}{5}$ y que $\\alpha$ pertenece al segundo cuadrante, calcula $\\operatorname{tg}(2\\alpha)$.",
+    "answerKind": "value",
+    "answer": "24/7",
+    "numeric": [
+      3.42857142857
+    ],
+    "visual": "unit_circle"
+  },
+  {
+    "id": "T4",
+    "category": "trig-arith",
+    "statement": "Si $\\operatorname{tg}\\alpha = \\frac{2}{5}$, encuentre, sin usar la calculadora, el valor de $2\\operatorname{sen}\\alpha\\cos\\alpha$.",
+    "answerKind": "value",
+    "answer": "20/29",
+    "numeric": [
+      0.689655172414
+    ],
+    "visual": "unit_circle"
+  },
+  {
+    "id": "T5",
+    "category": "trig-arith",
+    "statement": "Halle el valor exacto de $\\cos\\left(\\frac{7\\pi}{12}\\right)$.",
+    "answerKind": "value",
+    "answer": "(sqrt(2)-sqrt(6))/4",
+    "numeric": [
+      -0.258819045103
+    ],
+    "visual": "unit_circle"
+  },
+  {
+    "id": "T6",
+    "category": "trig-arith",
+    "statement": "Realiza la siguiente operación: $\\left(2^{3}\\right)^{-1} + \\frac{2^{3}}{2^{-1}} + 2^{-1}\\cdot 2^{3}$",
+    "answerKind": "value",
+    "answer": "161/8",
+    "numeric": [
+      20.125
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "T7",
+    "category": "trig-arith",
+    "statement": "Realiza la siguiente operación y simplifica el resultado: $\\frac{5}{1-\\sqrt{2}} + \\frac{3}{1+\\sqrt{2}}$",
+    "answerKind": "value",
+    "answer": "-8-2*sqrt(2)",
+    "numeric": [
+      -10.8284271247
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "T8",
+    "category": "trig-arith",
+    "statement": "Efectúa las siguientes operaciones: $\\dfrac{\\left(2-\\frac{2}{10}\\right)^{2}}{\\left(3-\\frac{2}{9}\\right)^{-1}} : \\dfrac{\\left(\\frac{6}{7}\\cdot\\frac{5}{4}-\\frac{4}{14}:\\frac{3}{6}\\right)}{\\left(\\frac{1}{2}-\\frac{1}{3}\\cdot\\frac{1}{4}:\\frac{1}{5}\\right)} - \\frac{36}{7}$",
+    "answerKind": "value",
+    "answer": "-51/14",
+    "numeric": [
+      -3.64285714286
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "P1",
+    "category": "word-problems",
+    "statement": "Una batería de $V = 48{,}0\\ \\text{V}$ (sin resistencia interna) alimenta dos resistores, $R_1 = 24{,}0\\ \\Omega$ y $R_2 = 96{,}0\\ \\Omega$, conectados en paralelo. Calcula la intensidad total $I$ que suministra la batería.",
+    "answerKind": "value",
+    "answer": "2.5",
+    "numeric": [
+      2.5
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "P2",
+    "category": "word-problems",
+    "statement": "Un guepardo espera escondido detrás de un arbusto. Una gacela pasa junto a él corriendo con velocidad constante $v = 10\\ \\text{m/s}$ y, en ese mismo instante, el guepardo arranca desde el reposo con aceleración constante $a = 4\\ \\text{m/s}^2$. ¿Cuánto tiempo tarda el guepardo en atrapar a la gacela?",
+    "answerKind": "value",
+    "answer": "5",
+    "numeric": [
+      5
+    ],
+    "visual": "intersection"
+  },
+  {
+    "id": "P3",
+    "category": "word-problems",
+    "statement": "La velocidad de una partícula en movimiento rectilíneo es $v(t) = 5 - 2t^2$ (unidades del SI). En $t = 0$ el objeto está en $x = 0$. ¿Cuál es el desplazamiento positivo máximo del objeto?",
+    "answerKind": "value",
+    "answer": "5*sqrt(10)/3",
+    "numeric": [
+      5.270462766947299
+    ],
+    "visual": "area"
+  },
+  {
+    "id": "P4",
+    "category": "word-problems",
+    "statement": "La nota media del expediente se calcula como $NM = \\dfrac{\\sum P_i \\cdot NC_i}{\\sum NC_i}$, donde $P_i$ es la nota de cada asignatura y $NC_i$ su número de créditos; si una asignatura no tiene nota numérica se usa $\\text{Sobresaliente} = 9$. Calcula la nota media de este expediente: $\\begin{array}{l|c|c} \\text{Asignatura} & \\text{Créditos} & \\text{Nota} \\\\ \\hline \\text{Cálculo} & 6 & 6{,}0 \\\\ \\text{Física} & 6 & 8{,}5 \\\\ \\text{Álgebra} & 9 & \\text{Sobresaliente} \\\\ \\text{Química} & 6 & 7{,}0 \\end{array}$",
+    "answerKind": "value",
+    "answer": "70/9",
+    "numeric": [
+      7.777777777777778
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "P5",
+    "category": "word-problems",
+    "statement": "Un dentista observa el número de caries en $200$ niños y obtiene: $\\begin{array}{c|cccccc} \\text{N.º de caries } x_i & 0 & 1 & 2 & 3 & 4 & 5 \\\\ \\hline \\text{N.º de niños } n_i & 73 & 63 & 34 & 18 & 8 & 4 \\end{array}$. Calcula el número medio de caries por niño, $\\bar{x}$.",
+    "answerKind": "value",
+    "answer": "1.185",
+    "numeric": [
+      1.185
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "P6",
+    "category": "word-problems",
+    "statement": "Gilda pide a un prestamista $\\text{S/}\\,5000$ y debe cancelar el préstamo dentro de $3$ meses, con un interés simple del $20\\,\\%$ mensual. El contrato indica que, en caso de mora, pagará un $1\\,\\%$ de interés simple diario sobre la cantidad a devolver por el tiempo que exceda el plazo. Si Gilda paga con $5$ días de retraso, ¿cuánto paga de mora?",
+    "answerKind": "value",
+    "answer": "400",
+    "numeric": [
+      400
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "P7",
+    "category": "word-problems",
+    "statement": "Calcula el área del triángulo $ABC$, rectángulo en $A$, sabiendo que el cateto $AC = 15\\ \\text{cm}$ y que la altura relativa a la hipotenusa mide $AD = 12\\ \\text{cm}$.",
+    "answerKind": "value",
+    "answer": "150",
+    "numeric": [
+      150
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "P8",
+    "category": "word-problems",
+    "statement": "Del triángulo $ABC$ se sabe que $a = 4\\ \\text{cm}$, $\\hat{B} = 30^\\circ$ y $b = 5\\ \\text{cm}$. Calcula el área del triángulo $ABC$.",
+    "answerKind": "value",
+    "answer": "2*sqrt(3)+sqrt(21)",
+    "numeric": [
+      8.046677310093594
+    ],
+    "visual": "none"
+  },
+  {
+    "id": "SMOKE1",
+    "category": "algebra",
+    "statement": "Resuelve: $x^2 - 5x + 6 = 0$",
+    "answerKind": "roots",
+    "answer": "2, 3",
+    "numeric": [
+      2,
+      3
+    ],
+    "visual": "graph"
+  },
+  {
+    "id": "SMOKE2",
+    "category": "derivatives",
+    "statement": "Halla la derivada de $f(x) = x^3 \\sin(x)$",
+    "answerKind": "derivative_function",
+    "answer": "3x^2 sin(x) + x^3 cos(x)",
+    "numeric": [],
+    "visual": "tangent"
+  },
+  {
+    "id": "SMOKE3",
+    "category": "integrals",
+    "statement": "Calcula $\\int_0^{\\pi} \\sin(x)\\,dx$",
+    "answerKind": "integral_value",
+    "answer": "2",
+    "numeric": [
+      2
+    ],
+    "visual": "area"
+  }
+]

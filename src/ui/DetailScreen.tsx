@@ -11,12 +11,16 @@ import type { MessageKey } from '../i18n/en';
 import { Empty, ReceiptLine, Scanner, Thumb, TopBar } from './common';
 import { useBlobUrl, useDevice } from './hooks';
 import { Icon, type IconName } from './Icon';
-import { MathText } from './MathText';
+import { bareMath, MathText } from './MathText';
+import { mainMath } from '../core/morph';
 import { go, goBack } from './router';
 import { SolutionSteps } from './SolutionSteps';
+import { SolvingField } from './SolvingField';
 import { AgentTrace } from './Agent';
 import { useLocalModel } from './localModelHooks';
 import { Sheet } from './Sheet';
+import { getHelpMode, getPreference } from '../core/settings';
+import { remote } from '../firebase/remoteConfig';
 
 const KINDS: NoteKind[] = ['board', 'formula', 'exercise', 'question', 'other'];
 
@@ -215,6 +219,18 @@ function LinkCard({ link }: { link: NonNullable<StudyAid['link']> }) {
   );
 }
 
+/** The video's title, as in the reference videos: what the exercise is, then its main equation when it is short. */
+function videoTitle(capture: Capture): string {
+  const lines = capture.text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const math = lines.map((line) => mainMath(line) ?? (bareMath(line) !== line ? line : null)).find((m): m is string => Boolean(m));
+  const name = capture.title?.trim() ?? '';
+  if (math && math.length <= 60) return name ? `${name}: $${math}$` : `$${math}$`;
+  return name;
+}
+
 function AidCard({ aid, capture, isLadder, showLink }: { aid: StudyAid; capture: Capture; isLadder: boolean; showLink: boolean }) {
   const { t } = useI18n();
   const isSolution = isLadder && aid.level === MAX_LEVEL;
@@ -227,13 +243,86 @@ function AidCard({ aid, capture, isLadder, showLink }: { aid: StudyAid; capture:
         {isLadder ? t(`ladder.${aid.level}` as MessageKey) : t(`action.${aid.action}`)}
       </h3>
       {isSolution ? (
-        <SolutionSteps text={aid.body} plot={aid.plot} visual={aid.visual} check={aid.check} repaired={aid.repaired} />
+        <SolutionSteps text={aid.body} plot={aid.plot} visual={aid.visual} check={aid.check} repaired={aid.repaired} title={videoTitle(capture)} />
       ) : (
         <MathText text={aid.body} />
       )}
       {showLink && aid.link && <LinkCard link={aid.link} />}
       {isSolution && aid.attempts && <AgentTrace capture={capture} aid={aid} />}
       <ReceiptLine receipt={aid.receipt} />
+      {aid.measuredCloudRequests !== undefined && (
+        <p className={aid.measuredCloudRequests === 0 ? 'net-proof net-device' : 'net-proof'}>
+          <Icon name={aid.measuredCloudRequests === 0 ? 'device' : 'cloud'} size={14} />
+          {t(aid.measuredCloudRequests === 0 ? 'net.none' : aid.measuredCloudRequests === 1 ? 'net.one' : 'net.many', { n: aid.measuredCloudRequests })}
+        </p>
+      )}
+    </article>
+  );
+}
+
+/** Seconds since `since`, updated every second while it is set. */
+function useElapsed(since: number | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (since === null) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [since]);
+  return since === null ? 0 : Math.max(0, Math.round((now - since) / 1000));
+}
+
+/**
+ * What follows the solution: the idea to keep and the mistake to avoid, written by the solver for
+ * this exact exercise, and what the student's own history on this device says.
+ */
+function FeedbackCard({ aid }: { aid: StudyAid }) {
+  const { t } = useI18n();
+  const feedback = aid.feedback;
+  // Only the topics the student finds hard; older aids did not keep them apart, so they show none.
+  const memory = (aid.memoryHard ?? []).filter(Boolean);
+  if (!feedback?.keyIdea && !feedback?.mistake && !aid.plan) return null;
+  return (
+    <article className="feedback-card" aria-label={t('feedback.title')}>
+      <h3>
+        <span className="tile">
+          <Icon name="book" size={16} />
+        </span>
+        {t('feedback.title')}
+      </h3>
+      {aid.plan && (
+        <div className="feedback-row feedback-method">
+          <Icon name="bolt" size={18} />
+          <div>
+            <strong>{t('feedback.method')}</strong>
+            <MathText text={aid.plan} />
+          </div>
+        </div>
+      )}
+      {feedback?.keyIdea && (
+        <div className="feedback-row feedback-idea">
+          <Icon name="spark" size={18} />
+          <div>
+            <strong>{t('feedback.keyIdea')}</strong>
+            <MathText text={feedback.keyIdea} />
+          </div>
+        </div>
+      )}
+      {feedback?.mistake && (
+        <div className="feedback-row feedback-mistake">
+          <Icon name="alert" size={18} />
+          <div>
+            <strong>{t('feedback.mistake')}</strong>
+            <MathText text={feedback.mistake} />
+          </div>
+        </div>
+      )}
+      {memory.length > 0 && (
+        <p className="feedback-memory">
+          <Icon name="device" size={16} />
+          {t('feedback.memory', { topics: memory.join(', ') })}
+        </p>
+      )}
     </article>
   );
 }
@@ -242,46 +331,76 @@ function HelpPanel({ capture }: { capture: Capture }) {
   const { t } = useI18n();
   const device = useDevice();
   const local = useLocalModel();
-  const [busy, setBusy] = useState(false);
+  const [busySince, setBusySince] = useState<number | null>(null);
+  const busy = busySince !== null;
+  const elapsed = useElapsed(busySince);
   const [error, setError] = useState<string | null>(null);
   const [needsConsent, setNeedsConsent] = useState(false);
   const consent = useSyncExternalStore(subscribeConsent, getCloudConsent);
   const askAgain = useRef<() => void>(() => undefined);
+  const autoSolved = useRef(false);
   const aids = useLiveQuery(
     () => db.aids.where('[captureId+revision]').equals([capture.id, capture.revision]).sortBy('level'),
     [capture.id, capture.revision],
   );
+
+  const usable = Boolean(capture.text.trim()) && ['ready', 'needs_review', 'failed'].includes(capture.status);
+  const action = actionFor(capture.kind);
+  const isLadder = action === 'hint';
+  // Solve first (the default): an exercise is solved straight away, and the feedback follows the solution.
+  const solveFirst = isLadder && getHelpMode() === 'solve';
+  const solution = aids?.find((aid) => aid.level === MAX_LEVEL);
 
   // The student asked for help, then agreed to the cloud: finish what they asked for.
   useEffect(() => {
     if (needsConsent && consent === 'granted') askAgain.current();
   }, [needsConsent, consent]);
 
-  if (!aids) return null;
+  // A corrected text is a new exercise: it may be solved again.
+  useEffect(() => {
+    autoSolved.current = false;
+  }, [capture.revision]);
 
-  const usable = capture.text.trim() && ['ready', 'needs_review', 'failed'].includes(capture.status);
+  // As soon as an exercise has been read, solve it: once per visit, never for a note that still needs review.
+  useEffect(() => {
+    if (!aids || !usable || !solveFirst || solution || autoSolved.current || capture.status !== 'ready' || !remote().auto_solve) return;
+    autoSolved.current = true;
+    askAgain.current();
+  }, [aids, usable, solveFirst, solution, capture.status, capture.revision]);
+
+  if (!aids) return null;
   if (!usable) return null;
 
-  const action = actionFor(capture.kind);
-  const isLadder = action === 'hint';
-  const nextLevel = aids.length + 1;
-  const canAsk = isLadder ? nextLevel <= MAX_LEVEL : aids.length === 0;
-  const latest = aids.at(-1);
+  // Hints first: the next level is the lowest one not given yet, and the ladder ends once there is a solution.
+  const given = new Set(aids.map((aid) => aid.level));
+  const missingLevel = [1, 2, 3, MAX_LEVEL].find((level) => !given.has(level)) ?? null;
+  const nextLevel = solveFirst ? MAX_LEVEL : (missingLevel ?? MAX_LEVEL);
+  const canAsk = solveFirst ? !solution : isLadder ? !solution && missingLevel !== null : aids.length === 0;
+  // In solve-first mode the practice question comes from the solution only.
+  const latest = solveFirst ? solution : aids.at(-1);
+  // Where the solve will most likely run, so the waiting text does not promise the cloud for a device-only note.
+  const deviceRoute = capture.isPrivate || consent !== 'granted' || !navigator.onLine || getPreference() === 'local';
 
   async function ask() {
-    if (busy) return;
-    setBusy(true);
+    if (busySince !== null) return;
+    const askedRevision = capture.revision;
+    setBusySince(Date.now());
     setError(null);
     setNeedsConsent(false);
     try {
       await requestHelp(capture.id, nextLevel);
     } catch (e) {
+      // The text was corrected while the model was thinking: the new text gets its own solve, so say nothing.
+      if (e instanceof AlRatoAiError && e.failure === 'stale') {
+        const current = await db.captures.get(capture.id);
+        if (!current || current.revision !== askedRevision) return;
+      }
       if (e instanceof WaitForRoute && isConsentWait(e.reason)) setNeedsConsent(true);
       else if (e instanceof WaitForRoute) setError(t(`wait.${e.reason}`));
       else if (e instanceof AlRatoAiError) setError(t(`error.${e.failure}` as MessageKey));
       else setError(t('error.unknown'));
     } finally {
-      setBusy(false);
+      setBusySince(null);
     }
   }
   askAgain.current = () => void ask();
@@ -294,17 +413,27 @@ function HelpPanel({ capture }: { capture: Capture }) {
     go(`/practice/${card.id}`);
   }
 
-  const askLabel =
-    aids.length === 0 ? t(`action.${action}`) : nextLevel === MAX_LEVEL ? t('ladder.reveal') : t('ladder.next');
+  const askLabel = solveFirst
+    ? t('solve.button')
+    : aids.length === 0
+      ? t(`action.${action}`)
+      : nextLevel === MAX_LEVEL
+        ? t('ladder.reveal')
+        : t('ladder.next');
 
   // The model can cite the same note on every hint. Show each connection once, on the newest.
   const newestWithLink = new Map<string, string>();
   for (const aid of aids) if (aid.link) newestWithLink.set(aid.link.captureId, aid.id);
+  // Solve first shows the solution, then its feedback; hints asked for earlier stay below, folded away.
+  const shown = solveFirst ? (solution ? [solution] : []) : aids;
 
   return (
     <section className="stack-s" aria-live="polite">
-      {isLadder && aids.length === 0 && <p className="muted center">{t('ladder.intro')}</p>}
-      {aids.map((aid) => (
+      {isLadder && !solveFirst && aids.length === 0 && <p className="muted center">{t('ladder.intro')}</p>}
+      {busy && solveFirst && (
+        <SolvingField label={t('solve.solving', { s: elapsed })} sublabel={t(deviceRoute ? 'solve.solvingSubDevice' : 'solve.solvingSub')} />
+      )}
+      {shown.map((aid) => (
         <AidCard
           key={aid.id}
           aid={aid}
@@ -313,6 +442,7 @@ function HelpPanel({ capture }: { capture: Capture }) {
           showLink={Boolean(aid.link) && newestWithLink.get(aid.link!.captureId) === aid.id}
         />
       ))}
+      {solveFirst && solution && <FeedbackCard aid={solution} />}
       {problem && (
         <p className="form-error" role="alert">
           {problem}{' '}
@@ -323,8 +453,8 @@ function HelpPanel({ capture }: { capture: Capture }) {
           )}
         </p>
       )}
-      {canAsk && (
-        <button className={`btn btn-wide ${aids.length === 0 ? 'btn-primary' : 'btn-ghost'}`} onClick={ask} disabled={busy}>
+      {canAsk && !(busy && solveFirst) && (
+        <button className={`btn btn-wide ${aids.length === 0 || solveFirst ? 'btn-primary' : 'btn-ghost'}`} onClick={ask} disabled={busy}>
           <Icon name="spark" />
           {busy
             ? (device.text === 'ready' || local.state === 'ready') && !(isLadder && nextLevel >= MAX_LEVEL)
@@ -412,7 +542,6 @@ export function DetailScreen({ id }: { id: string }) {
         <div className="stack">
           <StatusBanner capture={capture} />
           <TextPanel key={capture.revision} capture={capture} />
-          <HelpPanel capture={capture} />
           {capture.receipts.length > 0 && (
             <div className="receipts">
               {capture.receipts.slice(-2).map((receipt) => (
@@ -421,6 +550,11 @@ export function DetailScreen({ id }: { id: string }) {
             </div>
           )}
         </div>
+      </div>
+
+      {/* The solution is the hero: it takes the full width, so on a computer the video puts the steps beside the graph. */}
+      <div className="detail-help">
+        <HelpPanel capture={capture} />
       </div>
 
       <Sheet open={menu} onClose={() => setMenu(false)} title={title}>
