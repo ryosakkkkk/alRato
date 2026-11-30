@@ -41,7 +41,28 @@ function sentences(paragraph: string): string[] {
  * back inside, "$2 + 9 = 11$", so the step renders as one formula instead of raw dollar signs.
  */
 export function tidyMath(line: string): string {
+  // "$(x - 3 = 0)" with no closing $: the model opened the math with "$(" and closed it with ")".
+  if ((line.match(/\$/g) ?? []).length === 1) {
+    const open = /^([^$]*)\$\((.+)\)(\s*[.,;:]?\s*)$/.exec(line);
+    if (open) line = `${open[1]}$${open[2]}$${open[3]}`;
+  }
   return line.replace(/\$([^$\n]*?=)\s*\$\s*([−-]?\s?\d+(?:[.,]\d+)?)(?![\d$])/g, (_, expr: string, result: string) => `$${expr} ${result.replace(/\s/g, '')}$`);
+}
+
+/** A step number left at the end of a sentence, after its full stop or its math: "…= 0$. 2." */
+const TRAILING_NUMBER = /([.!?:;$)])\s+(\d{1,2})[.)]$/;
+
+/**
+ * A paragraph numbered inline, "1. Factor $…$. 2. Set … 3. Add …", splits into sentences that each end
+ * with the next step's number. Those numbers are taken off, but only when they count up from the
+ * paragraph's own first number, so "Divide by 2." is never touched.
+ */
+function dropInlineNumbers(parts: string[], first: number | null): string[] {
+  const found = parts.map((part, i) => (i < parts.length - 1 ? TRAILING_NUMBER.exec(part) : null));
+  const numbers = found.flatMap((match) => (match ? [Number(match[2])] : []));
+  const inOrder = numbers.length > 0 && numbers.every((n, i) => n === (first ?? 1) + 1 + i);
+  if (!inOrder) return parts;
+  return parts.map((part, i) => (found[i] ? part.replace(TRAILING_NUMBER, '$1') : part));
 }
 
 function lineOf(raw: string): SolutionLine | null {
@@ -62,7 +83,7 @@ function lineOf(raw: string): SolutionLine | null {
 export function splitSolution(text: string): SolutionLine[] {
   let lines = text.split('\n').map(lineOf).filter((line): line is SolutionLine => line !== null);
   if (lines.length === 1) {
-    lines = sentences(lines[0].text).map((sentence) => ({ n: null, text: sentence }));
+    lines = dropInlineNumbers(sentences(lines[0].text), lines[0].n).map((sentence) => ({ n: null, text: sentence }));
   }
   return lines.length >= 2 ? lines : [];
 }

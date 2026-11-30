@@ -58,6 +58,58 @@ describe('splitSolution', () => {
       '¿Ves el patrón?',
     ]);
   });
+
+  it('takes off the next step number from a paragraph numbered inline', () => {
+    // What the solver wrote on November 30, 2026: every step in one paragraph, then the answers.
+    const paragraph =
+      '1. Factor the quadratic expression $(x - 3)(x + 1) = 0$. 2. Set the first factor to zero $x - 3 = 0$. ' +
+      '3. Add three to both sides $x = 3$. 4. Set the second factor to zero $x + 1 = 0$. ' +
+      '5. Subtract one from both sides $x = -1$. Solutions: $x = -1$ and $x = 3$';
+    expect(splitSolution(paragraph).map((s) => s.text)).toEqual([
+      'Factor the quadratic expression $(x - 3)(x + 1) = 0$.',
+      'Set the first factor to zero $x - 3 = 0$.',
+      'Add three to both sides $x = 3$.',
+      'Set the second factor to zero $x + 1 = 0$.',
+      'Subtract one from both sides $x = -1$.',
+      'Solutions: $x = -1$ and $x = 3$',
+    ]);
+    // Without the full stop, after the math.
+    expect(splitSolution('1. Factor $(x - 3)(x + 1) = 0$ 2. Solve $x = 3$').map((s) => s.text)).toEqual([
+      'Factor $(x - 3)(x + 1) = 0$',
+      'Solve $x = 3$',
+    ]);
+  });
+
+  it('closes math the model opened with "$(" and ended with ")"', () => {
+    // Also written by the solver on November 30, 2026.
+    const text =
+      '1. Factor the expression: $(x^2 - 2x - 3 = (x - 3)(x + 1) = 0)\n2. Set first factor to zero: $(x - 3 = 0)\n' +
+      '3. Solve first equation: $(x - 3 = 0 \\implies x = 3).\n4. Solutions: $x = 3$ and $x = -1$';
+    expect(splitSolution(text).map((s) => s.text)).toEqual([
+      'Factor the expression: $x^2 - 2x - 3 = (x - 3)(x + 1) = 0$',
+      'Set first factor to zero: $x - 3 = 0$',
+      'Solve first equation: $x - 3 = 0 \\implies x = 3$.',
+      'Solutions: $x = 3$ and $x = -1$',
+    ]);
+    // Balanced math and prices are left alone.
+    expect(splitSolution('1. Expand $(a + b)^2$\n2. It costs $5 (about)').map((s) => s.text)).toEqual([
+      'Expand $(a + b)^2$',
+      'It costs $5 (about)',
+    ]);
+  });
+
+  it('keeps a number that ends a sentence when it is not the next step', () => {
+    expect(splitSolution('Divide both sides by 2. Then add 3. Finally $x = 4$.').map((s) => s.text)).toEqual([
+      'Divide both sides by 2.',
+      'Then add 3.',
+      'Finally $x = 4$.',
+    ]);
+    // Out of order: left as it was written.
+    expect(splitSolution('1. Factor $x^2 - 1 = 0$. 3. Solve $x = 1$.').map((s) => s.text)).toEqual([
+      'Factor $x^2 - 1 = 0$. 3.',
+      'Solve $x = 1$.',
+    ]);
+  });
 });
 
 describe('a transcription that forgot its $ signs', () => {
